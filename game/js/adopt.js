@@ -63,7 +63,7 @@ function patchMaterial(m) {
       THREE.ShaderChunk.lights_phong_pars_fragment.replace('vec3 irradiance = dotNL * directLight.color;', 'vec3 irradiance = dotNL * directLight.color * cvSh;'));
     fs = fs.replace(/void main\(\s*\)\s*\{/, `void main() {
   #ifdef CV_NORMAL
-  { vec3 cvN = normalize(vCvN); if (dot(cvN, uSunDir) > 0.0) cvSh = cvShadow(vCvW, cvN); cvLp = cvLamp(vCvW, cvN); cvOcc = cvAO(vCvW, cvN); }
+  { cvLod = clamp((vCvD - uFogNear) / (uFogFar - uFogNear), 0.0, 1.0); vec3 cvN = normalize(vCvN); if (dot(cvN, uSunDir) > 0.0) cvSh = cvShadow(vCvW, cvN); cvLp = cvLamp(vCvW, cvN); cvOcc = cvAO(vCvW, cvN); }
   #endif
 `);
     // street-lamp pools: albedo times the lamp map, added in display values like the Colville materials do

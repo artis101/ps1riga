@@ -33,9 +33,9 @@ const MOODS={
     sunCol:[0.44,0.36,0.22],
     bounce:[0.08,0.07,0.05],
     lightScale:0.85,                     // lamps and shop windows now carry the scene
-    fog:[0.46,0.48,0.44],fogNear:10,fogFar:170,
-    emissive:1.0,halo:1.0,
-    skyHorizon:[0.50,0.52,0.47],skyZenith:[0.24,0.27,0.27],skyGlow:[0.22,0.17,0.06],
+    fog:[0.47,0.49,0.45],fogNear:10,fogFar:170,
+    emissive:1.0,halo:1.15,
+    skyHorizon:[0.47,0.49,0.45],skyZenith:[0.24,0.27,0.27],skyGlow:[0.22,0.17,0.06],
     lamp:[1.0,0.84,0.50],lampPool:1.0,   // colour and strength of the warm pools under street lamps
     shadowSoft:5.0,                      // penumbra: smaller = softer
     ao:0.34,                             // soft darkening where ground meets walls and at the foot of walls
@@ -223,13 +223,17 @@ void main(){
 }`;
 const CV_SHADOW_GLSL=`
 uniform sampler2D uHMap;uniform sampler2D uLMap;uniform vec4 uHB;uniform vec2 uHS;uniform vec3 uSunDir;uniform vec3 uSunCol;uniform vec3 uLampCol;uniform float uSoft;uniform float uAO;
+float cvLod=0.0;   // 0 near .. 1 at the end of the haze; set by each shader before the calls below (level of detail by distance)
 // sun visibility: march towards the sun through the city height map (1 = lit, 0 = in a building's shadow).
 // The height map is read with linear filtering and the result is the narrowest miss along the ray, so shadow
 // edges are smooth lines with a penumbra that widens with distance from the caster.
 float cvShadow(vec3 p,vec3 n){
+  if(cvLod>0.82)return 0.6;                    // deep in the haze: no march at all
   vec3 o=p+n*0.95+uSunDir*0.3;
   float t=0.0,dt=0.4,res=1.0;
+  int steps=int(mix(52.0,16.0,cvLod));float grow=mix(1.065,1.2,cvLod);
   for(int i=0;i<52;i++){
+    if(i>=steps)break;
     vec3 q=o+uSunDir*t;
     if(q.y>uHS.y)break;
     vec2 u=(q.xz-uHB.xy)*uHB.zw;
@@ -237,7 +241,7 @@ float cvShadow(vec3 p,vec3 n){
     float d=q.y-texture2D(uHMap,u).r*uHS.x;
     if(d<-0.4)return 0.0;
     res=min(res,(d+0.4)*uSoft/(t+1.5));
-    t+=dt;dt*=1.065;
+    t+=dt;dt*=grow;
   }
   return clamp(res,0.0,1.0);
 }
@@ -251,6 +255,7 @@ vec3 cvLamp(vec3 p,vec3 n){
 }
 // ambient occlusion from the same height map: the ground darkens softly towards walls, walls darken towards their foot
 float cvAO(vec3 p,vec3 n){
+  if(cvLod>0.55)return 1.0-uAO*0.3;            // far away: a flat average instead of twelve samples
   if(n.y>0.5){
     float o=0.0;
     for(int i=0;i<6;i++){
@@ -269,6 +274,7 @@ varying vec3 vLight;varying vec3 vTint;varying vec3 vUvw;varying float vFog;vary
 ${CV_SHADOW_GLSL}
 vec3 sceneLight(){
   if(uSunMul<0.5)return vLight;
+  cvLod=vFog;
   vec3 n=normalize(vN);
   float d=dot(n,uSunDir);
   vec3 l=vLight*cvAO(vW,n)+cvLamp(vW,n);

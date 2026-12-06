@@ -43,6 +43,7 @@ const BRAKE = 15, WALK = 3.2, RUN = 7.5, PR = 0.34;   // player radius on foot
 // ---------------------------------------------------------------- people: the procedural characters (characters/character.js)
 // One skinned mesh and one draw call each, animated in code (characters/animator.js): no baked frames.
 // A figure stands on the footway layer; its dark contact patch sits on the shadow layer.
+const LOD_FAR = 32;   // metres: beyond this a person is drawn with the plain mesh (a quarter of the triangles)
 function makeFigure(opts, seed) {
   const mesh = createCharacter({ ...opts, shadowY: LAYERS.shadow - LAYERS.footway });
   mesh.position.y = LAYERS.footway;
@@ -669,9 +670,10 @@ export function createSandbox(ctx) {
       if (p.state === 'off') { if (spawnT <= 0 && spawnPed(p, cx + ahead[0], cz + ahead[1], started ? 60 : 12, started ? 135 : 130, started)) spawnT = started ? 0.05 : 0; continue; }
       if (hyp(p.x - cx, p.z - cz) > 165) { p.state = 'off'; p.mesh.visible = false; continue; }
       updatePed(p, dt, threat);
+      p.mesh.userData.setLOD(hyp(p.x - camera.position.x, p.z - camera.position.z) > LOD_FAR);
     }
     started = true;
-    for (const p of residents) updatePed(p, dt, threat);
+    for (const p of residents) { updatePed(p, dt, threat); p.mesh.userData.setLOD(hyp(p.x - camera.position.x, p.z - camera.position.z) > LOD_FAR); }
     // people keep a little apart
     for (let i = 0; i < peds.length; i++) { const p = peds[i]; if (p.state === 'off' || p.state === 'down' || !p.mesh.visible) continue;
       for (let j = i + 1; j < peds.length + residents.length; j++) { const q = j < peds.length ? peds[j] : residents[j - peds.length]; if (q.state === 'off') continue;

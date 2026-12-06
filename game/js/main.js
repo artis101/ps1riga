@@ -22,11 +22,17 @@ const status = (t) => { $('load').textContent = t; };
 const tick = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 // ---------------------------------------------------------------- game-level tuning (not art-direction tokens)
-const FOG_NEAR = 18, FOG_FAR = 230;   // Artis chose 230 m over STYLE's 170 m for the city (2026-12-05).
+// Haze. Artis chose 230 m for the afternoon (2026-12-05), then asked for fog again with the dusk look (2026-12-06):
+// at dusk it starts at 8 m and closes at 150 m, so the town dissolves into the sky and the lamps glow in it. It also is the draw distance.
+const DUSK = (Q.get('mood') || 'dusk') !== 'day';
+const FOG_NEAR = Number(Q.get('fog0')) || (DUSK ? 8 : 18), FOG_FAR = Number(Q.get('fog')) || (DUSK ? 150 : 230);
 // Frame: full screen resolution with anti-aliasing (Artis, 2026-12-06: no arbitrary limits). ?lines=240 or the P key
 // gives the 240-line PS1 frame with its 15-bit dither back; ?lines=N forces any height; ?mood=day is the pale afternoon.
 const LINES = Number(Q.get('lines')) || 0;
-const MAX_LINES = 1440, MIN_LINES = 540;
+const MAX_LINES = 1296, MIN_LINES = 540;
+// Frame modes, cycled with P. 'paint' (default; Artis 2026-12-06: PS1-inspired but aimed at modern hardware, 60 fps on a MacBook)
+// = the screen's resolution, anti-aliased. 'hi' = 480 lines with crisp pixels and dither, 'ps1' = 240 lines. ?frame=paint|hi|ps1 picks one.
+const FRAMES = ['paint', 'hi', 'ps1'];
 if (Q.get('mood')) CV.setMood(Q.get('mood'));
 const EYE = 1.62, WALK = 3.2, RUN = 7.5, RADIUS = 0.32;
 const NEAR = 0.2;                      // near plane on foot; it moves out with altitude in fly mode (README: Depth rules)
@@ -55,11 +61,11 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(62, 4 / 3, NEAR, FOG_FAR + 25);
   CV.U.uFogNear.value = FOG_NEAR; CV.U.uFogFar.value = FOG_FAR;
   const post = CV.colvillePost(renderer);
-  const view = { ps1: LINES > 0 && LINES <= 300, scale: 1 };   // scale: dynamic resolution, lowered if the frame rate cannot hold
+  const view = { mode: FRAMES.includes(Q.get('frame')) ? Q.get('frame') : LINES > 0 && LINES <= 300 ? 'ps1' : 'paint', scale: 1, get ps1() { return this.mode !== 'paint'; } };   // scale: dynamic resolution, lowered if the frame rate cannot hold
   const resize = () => {
     const a = innerWidth / innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
     const full = Math.min(MAX_LINES, Math.round(innerHeight * dpr));
-    const h = view.ps1 ? (LINES > 0 && LINES <= 300 ? LINES : 240) : LINES || Math.max(Math.min(MIN_LINES, full), Math.round(full * view.scale)), w = Math.round(h * a);
+    const h = view.mode === 'ps1' ? (LINES > 0 && LINES <= 300 ? LINES : 240) : view.mode === 'hi' ? 480 : LINES || Math.max(Math.min(MIN_LINES, full), Math.round(full * view.scale)), w = Math.round(h * a);
     post.setSize(w, h, { ps1: view.ps1, dab: h / innerHeight }); camera.aspect = a; camera.updateProjectionMatrix();
     canvas.style.imageRendering = view.ps1 ? 'pixelated' : 'auto';
   };
@@ -121,7 +127,7 @@ async function main() {
   addEventListener('keydown', (e) => {
     keys[e.code] = true;
     if (e.code === 'KeyG') { P.fly = !P.fly; if (!P.fly) P.y = EYE; else P.y = Math.max(P.y, 40); }   // F gets in and out of cars (sandbox.js)
-    if (e.code === 'KeyP') { view.ps1 = !view.ps1; resize(); }   // the 240-line PS1 frame, for comparison
+    if (e.code === 'KeyP') { view.mode = FRAMES[(FRAMES.indexOf(view.mode) + 1) % FRAMES.length]; resize(); toast({ hi: '<b>480 LINES</b><br>crisp pixels and dither', paint: '<b>PAINTING</b><br>full resolution, smooth', ps1: '<b>240 LINES</b><br>the PS1 frame' }[view.mode]); }
     if (e.code === 'Backquote') $('fps').hidden = !$('fps').hidden;
   });
   addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -199,9 +205,10 @@ async function main() {
     fpsAcc += dt; fpsN++;
     if (fpsAcc > 0.5 && !view.ps1 && !LINES && time > 4) {   // hold the frame rate: step the resolution down (and slowly back up)
       const fps = fpsN / fpsAcc;
-      if (fps < 38 && view.scale > 0.5) { view.scale = Math.max(0.5, view.scale - 0.125); resize(); }
-      else if (fps > 57 && view.scale < 1 && (view.calm = (view.calm || 0) + 1) > 8) { view.calm = 0; view.scale = Math.min(1, view.scale + 0.125); resize(); }
-      else if (fps <= 57) view.calm = 0;
+      // target 60: under 50 fps for a second the resolution steps down an eighth (to half at most); it climbs back only after
+      // ten steady seconds at the display's rate, and never past a level that has failed twice (no pumping up and down)
+      if (fps < 50) { if ((view.slow = (view.slow || 0) + 1) >= 2 && view.scale > 0.5) { view.slow = 0; view.calm = 0; if (view.triedUp === view.scale) view.cap = view.scale - 0.125; view.scale = Math.max(0.5, view.scale - 0.125); resize(); } }
+      else { view.slow = 0; if (fps > 58 && view.scale < (view.cap || 1) && (view.calm = (view.calm || 0) + 1) > 20) { view.calm = 0; view.scale = Math.min(1, view.scale + 0.125); view.triedUp = view.scale; resize(); } else if (fps <= 58) view.calm = 0; }
     }
     if (fpsAcc > 0.5) { const info = renderer.info.render; $('fps').textContent = `${Math.round(fpsN / fpsAcc)} fps · ${info.calls} draws · ${Math.round(info.triangles / 1000)}k tris · ${P.x.toFixed(0)},${P.z.toFixed(0)} · ${renderer.domElement.height} lines`; fpsAcc = 0; fpsN = 0; }
     requestAnimationFrame(frame);

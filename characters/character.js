@@ -507,9 +507,15 @@ export function createCharacter(opts = {}) {
   const skeleton = new THREE.Skeleton(bones);
   const mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), characterMaterial());
   mesh.name = 'character-skin'; mesh.add(bones[0]); group.add(mesh);
+  const lod = { near: null, far: null, isFar: false };
+  group.userData.setLOD = (far) => { if (far === lod.isFar || !lod.near) return; lod.isFar = far; mesh.geometry = far ? lod.far : lod.near; };
   function rebuild(o) {
-    const S = resolve(o), built = buildMesh(S, o);
-    if (mesh.geometry) mesh.geometry.dispose();
+    // two levels of detail from the same rings: the refined mesh up close, the plain one far away (same skeleton)
+    const S = resolve(o), built = buildMesh(S, o), want = MeshBuilder.detail;
+    let far = built;
+    if (want > 1) { MeshBuilder.detail = 1; try { far = buildMesh(S, o); } finally { MeshBuilder.detail = want; } }
+    if (lod.near) lod.near.dispose(); if (lod.far && lod.far !== lod.near) lod.far.dispose();
+    lod.near = built.geometry; lod.far = far.geometry; lod.isFar = false;
     mesh.geometry = built.geometry;
     BONES.forEach((n, i) => { const p = built.rest[n], q = PARENT[n] ? built.rest[PARENT[n]] : [0, 0, 0]; bones[i].position.set(p[0] - q[0], p[1] - q[1], p[2] - q[2]); bones[i].quaternion.identity(); bones[i].scale.set(1, 1, 1); });
     mesh.updateMatrixWorld(true);
@@ -517,6 +523,7 @@ export function createCharacter(opts = {}) {
     const H = S.build.height;
     mesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, H * 0.5, 0), H * 1.25);                 // roomy: poses reach well outside the rest pose
     mesh.geometry.boundingBox = new THREE.Box3(new THREE.Vector3(-H, -0.1, -H * 1.2), new THREE.Vector3(H, H * 1.3, H * 1.2));
+    if (lod.far !== lod.near) { lod.far.boundingSphere = mesh.geometry.boundingSphere.clone(); lod.far.boundingBox = mesh.geometry.boundingBox.clone(); }
     mesh.boundingSphere = mesh.geometry.boundingSphere.clone(); mesh.boundingBox = mesh.geometry.boundingBox.clone();
     Object.assign(group.userData, { spec: S, options: o, rig: { ...built.rig, bones, restLocal: bones.map((b) => b.position.clone()) }, triangles: mesh.geometry.index.count / 3, height: H });
     return group;
@@ -528,7 +535,7 @@ export function createCharacter(opts = {}) {
   // setOutfit / setBuild: swap modules on a live character (the animator keeps working: same bones)
   group.userData.setOutfit = (outfit) => rebuild({ ...group.userData.options, outfit: { ...(group.userData.options.outfit || {}), ...outfit } });
   group.userData.setBuild = (build) => rebuild({ ...group.userData.options, build: { ...(group.userData.options.build || {}), ...build } });
-  group.userData.dispose = () => mesh.geometry.dispose();
+  group.userData.dispose = () => { lod.near && lod.near.dispose(); lod.far && lod.far.dispose(); };
   return rebuild(opts);
 }
 

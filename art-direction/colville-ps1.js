@@ -31,9 +31,9 @@ const MOODS={
     sunCol:[0.44,0.36,0.22],
     bounce:[0.08,0.07,0.05],
     lightScale:0.85,                     // lamps and shop windows now carry the scene
-    fog:[0.46,0.48,0.44],fogNear:10,fogFar:170,
-    emissive:1.0,halo:1.0,
-    skyHorizon:[0.50,0.52,0.47],skyZenith:[0.24,0.27,0.27],skyGlow:[0.22,0.17,0.06],
+    fog:[0.47,0.49,0.45],fogNear:10,fogFar:170,
+    emissive:1.0,halo:1.15,
+    skyHorizon:[0.47,0.49,0.45],skyZenith:[0.24,0.27,0.27],skyGlow:[0.22,0.17,0.06],
     lamp:[1.0,0.84,0.50],lampPool:1.0,   // colour and strength of the warm pools under street lamps
     shadowSoft:5.0,                      // penumbra: smaller = softer
     ao:0.34,                             // soft darkening where ground meets walls and at the foot of walls
