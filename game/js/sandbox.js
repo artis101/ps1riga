@@ -262,10 +262,13 @@ export function createSandbox(ctx) {
     const sp = Math.abs(vf), maxSteer = 0.6 / (1 + sp * sp / 170) + 0.045;
     b.steer += clamp(inp.steer * maxSteer - b.steer, -dt * 2.4, dt * 2.4);
     let a = 0;
-    if (inp.gas > 0) a = vf < -0.5 ? BRAKE : s.acc * inp.gas * Math.max(0, 1 - vf / s.top) + 0.6;
-    else if (inp.gas < 0) a = vf > 0.5 ? BRAKE * inp.gas : s.acc * 0.75 * inp.gas * Math.max(0, 1 + vf / (s.top * 0.33));
-    else a = -Math.sign(vf) * Math.min(sp / dt, 1.1 + sp * 0.02);
-    if (inp.hand) a -= Math.sign(vf) * Math.min(sp / dt, 7);
+    if (inp.hand && sp < 1.2) a = -Math.sign(vf) * Math.min(sp / dt, 10);
+    else {
+      if (inp.gas > 0) a = vf < -0.5 ? BRAKE : s.acc * inp.gas * Math.max(0, 1 - vf / s.top) + 0.6;
+      else if (inp.gas < 0) a = vf > 0.5 ? BRAKE * inp.gas : s.acc * 0.75 * inp.gas * Math.max(0, 1 + vf / (s.top * 0.33));
+      else a = -Math.sign(vf) * Math.min(sp / dt, 1.1 + sp * 0.02);
+      if (inp.hand) a -= Math.sign(vf) * Math.min(sp / dt, 7);
+    }
     const braking = (inp.gas < 0 && vf > 0.5) || (inp.gas > 0 && vf < -0.5);
     const nv = vf + a * dt; vf = braking && nv * vf < 0 ? 0 : nv;
     // tyres: sideways speed is killed fast while they hold, slowly once they slide; the handbrake lets the tail go
@@ -736,10 +739,10 @@ export function createSandbox(ctx) {
       const h = target ? `<b>F</b>${name}` : ''; if (prompt.innerHTML !== h) prompt.innerHTML = h;
     }
   }
-  let started = false;
+  let started = false, engAttached = false;
   function engFrame(dt, b) {
-    if (audio.ac && !audio.synth) { engines.attach(audio.ac, audio.master, audio.nb); audio.synth = true; }
-    if (audio.synth && engines.mode === 'off') audio.synth = false;
+    if (audio.ac && !engAttached) { engines.attach(audio.ac, audio.master, audio.nb); engAttached = true; }
+    audio.synth = engAttached && engines.mode !== 'off';
     return engines.frame(dt, camera.position, P.yaw, traffic.list, b ? { gas: b.gas || 0, hand: !!keys.Space } : {});
   }
 
