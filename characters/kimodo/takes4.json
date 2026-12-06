@@ -1,0 +1,198 @@
+[
+ {
+  "name": "idle_wait",
+  "loop": true,
+  "whole": true,
+  "dur": 9,
+  "pins": [
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": [
+     0,
+     1
+    ]
+   },
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": "end"
+   }
+  ],
+  "prompt": "A person stands waiting, looks to the left, then to the right, then looks down at the wrist watch"
+ },
+ {
+  "name": "idle_cold",
+  "loop": true,
+  "whole": true,
+  "dur": 8,
+  "pins": [
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": [
+     0,
+     1
+    ]
+   },
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": "end"
+   }
+  ],
+  "prompt": "A cold person stands hunched with the arms wrapped around the chest, stamping the feet in place"
+ },
+ {
+  "name": "idle_cold_hands",
+  "loop": true,
+  "whole": true,
+  "dur": 8,
+  "pins": [
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": [
+     0,
+     1
+    ]
+   },
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": "end"
+   }
+  ],
+  "prompt": "A cold person stands rubbing the hands together and blowing into them, stepping from foot to foot"
+ },
+ {
+  "name": "idle_smoke",
+  "loop": true,
+  "whole": true,
+  "dur": 8,
+  "pins": [
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": [
+     0,
+     1
+    ]
+   },
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": "end"
+   }
+  ],
+  "prompt": "A person stands smoking a cigarette, raises the right hand to the mouth, then lowers it to the side"
+ },
+ {
+  "name": "idle_smoke_tap",
+  "loop": true,
+  "whole": true,
+  "dur": 8,
+  "pins": [
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": [
+     0,
+     1
+    ]
+   },
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": "end"
+   }
+  ],
+  "prompt": "A person stands smoking, brings the right hand to the mouth, then lowers it and taps the hand to the side"
+ },
+ {
+  "name": "kiosk_argue",
+  "loop": true,
+  "whole": true,
+  "dur": 7,
+  "pins": [
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": [
+     0,
+     1
+    ]
+   },
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": "end"
+   }
+  ],
+  "prompt": "An angry person stands and argues, gesturing with both hands and pointing forward with the right hand"
+ },
+ {
+  "name": "kiosk_shrug",
+  "loop": true,
+  "whole": true,
+  "dur": 7,
+  "pins": [
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": [
+     0,
+     1
+    ]
+   },
+   {
+    "take": "takes/idle_stand_s2.npz",
+    "frames": [
+     0,
+     1
+    ],
+    "at": "end"
+   }
+  ],
+  "prompt": "An annoyed person stands and talks, waving the right hand, then shrugs with both palms up and shakes the head"
+ }
+]

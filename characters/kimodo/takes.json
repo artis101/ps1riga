@@ -1,0 +1,84 @@
+[
+ {
+  "name": "stroll",
+  "loop": true,
+  "dur": 6,
+  "period": [
+   24,
+   50
+  ],
+  "prompt": "A person walks forward at a relaxed steady pace with arms swinging loosely at the sides",
+  "travels": true
+ },
+ {
+  "name": "walk_brisk",
+  "loop": true,
+  "dur": 6,
+  "period": [
+   22,
+   44
+  ],
+  "prompt": "A person walks forward quickly with long strides and arms swinging",
+  "travels": true
+ },
+ {
+  "name": "jog",
+  "loop": true,
+  "dur": 5,
+  "period": [
+   16,
+   34
+  ],
+  "prompt": "A person jogs forward at a steady pace with elbows bent",
+  "travels": true
+ },
+ {
+  "name": "sprint",
+  "loop": true,
+  "dur": 5,
+  "period": [
+   14,
+   30
+  ],
+  "prompt": "A person runs forward fast, pumping the arms",
+  "travels": true
+ },
+ {
+  "name": "bratok_swagger",
+  "loop": true,
+  "dur": 7,
+  "period": [
+   28,
+   64
+  ],
+  "prompt": "A man walks forward slowly with a wide stance, shoulders rolling from side to side, chest pushed out and arms held slightly away from the body",
+  "travels": true
+ },
+ {
+  "name": "walk_cold",
+  "loop": true,
+  "dur": 6,
+  "period": [
+   22,
+   50
+  ],
+  "prompt": "A person walks forward quickly, hunched over, with both hands in the front pockets and shoulders raised",
+  "travels": true
+ },
+ {
+  "name": "idle_stand",
+  "loop": true,
+  "dur": 8,
+  "period": [
+   90,
+   200
+  ],
+  "prompt": "A person stands still, relaxed, shifting their weight slightly from one foot to the other"
+ },
+ {
+  "name": "stumble",
+  "loop": false,
+  "dur": 3,
+  "prompt": "A person walking forward catches a foot, lurches forward with the arms out, takes two quick steps and regains balance"
+ }
+]

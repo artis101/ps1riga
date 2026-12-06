@@ -1,0 +1,598 @@
+[
+ {
+  "src": "takes/stroll_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "stroll",
+  "loop": true,
+  "inplace": false,
+  "start": 32,
+  "end": 64
+ },
+ {
+  "src": "takes/stroll_s0.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "stroll_2",
+  "loop": true,
+  "inplace": false,
+  "start": 72,
+  "end": 108
+ },
+ {
+  "src": "takes/walk_brisk_s1.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_brisk",
+  "loop": true,
+  "inplace": false,
+  "start": 70,
+  "end": 97
+ },
+ {
+  "src": "takes/walk_brisk_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_brisk_2",
+  "loop": true,
+  "inplace": false,
+  "start": 59,
+  "end": 89
+ },
+ {
+  "src": "takes/jog_s0.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "jog",
+  "loop": true,
+  "inplace": false,
+  "start": 108,
+  "end": 130
+ },
+ {
+  "src": "takes/jog_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "jog_2",
+  "loop": true,
+  "inplace": false,
+  "start": 115,
+  "end": 138
+ },
+ {
+  "src": "takes/sprint_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "sprint",
+  "loop": true,
+  "inplace": false,
+  "start": 77,
+  "end": 99
+ },
+ {
+  "src": "takes/sprint_s1.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "sprint_2",
+  "loop": true,
+  "inplace": false,
+  "start": 88,
+  "end": 108
+ },
+ {
+  "src": "takes/bratok_swagger_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "bratok_swagger",
+  "loop": true,
+  "inplace": false,
+  "start": 119,
+  "end": 158
+ },
+ {
+  "src": "takes/bratok_swagger_s1.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "bratok_swagger_2",
+  "loop": true,
+  "inplace": false,
+  "start": 96,
+  "end": 133
+ },
+ {
+  "src": "takes/walk_cold_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_cold",
+  "loop": true,
+  "inplace": false,
+  "start": 84,
+  "end": 112
+ },
+ {
+  "src": "takes/walk_cold_s3.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_cold_2",
+  "loop": true,
+  "inplace": false,
+  "start": 108,
+  "end": 137
+ },
+ {
+  "src": "takes/idle_stand_s2.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_stand",
+  "loop": true,
+  "inplace": false,
+  "start": 47,
+  "end": 210
+ },
+ {
+  "src": "takes/idle_stand_s0.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_stand_2",
+  "loop": true,
+  "inplace": false,
+  "start": 27,
+  "end": 141
+ },
+ {
+  "src": "takes/stumble_s1.npz",
+  "legs": "ik",
+  "fps": 24,
+  "name": "stumble",
+  "loop": false,
+  "inplace": false
+ },
+ {
+  "src": "takes/stumble_s0.npz",
+  "legs": "ik",
+  "fps": 24,
+  "name": "stumble_2",
+  "loop": false,
+  "inplace": false
+ },
+ {
+  "src": "takes2/stroll_look_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "stroll_look",
+  "loop": true,
+  "inplace": false,
+  "start": 119,
+  "end": 174
+ },
+ {
+  "src": "takes2/stroll_look_s0.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "stroll_look_2",
+  "loop": true,
+  "inplace": false,
+  "start": 57,
+  "end": 105
+ },
+ {
+  "src": "takes2/walk_carry_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_carry",
+  "loop": true,
+  "inplace": false,
+  "start": 120,
+  "end": 156
+ },
+ {
+  "src": "takes2/walk_carry_s0.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_carry_2",
+  "loop": true,
+  "inplace": false,
+  "start": 61,
+  "end": 101
+ },
+ {
+  "src": "takes2/walk_hips_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_hips",
+  "loop": true,
+  "inplace": false,
+  "start": 92,
+  "end": 124
+ },
+ {
+  "src": "takes2/walk_hips_s0.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_hips_2",
+  "loop": true,
+  "inplace": false,
+  "start": 71,
+  "end": 107
+ },
+ {
+  "src": "takes2/flee_s1.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "flee",
+  "loop": true,
+  "inplace": false,
+  "start": 103,
+  "end": 123
+ },
+ {
+  "src": "takes2/flee_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "flee_2",
+  "loop": true,
+  "inplace": false,
+  "start": 94,
+  "end": 117
+ },
+ {
+  "src": "takes2/dodge_s3.npz",
+  "legs": "ik",
+  "fps": 24,
+  "name": "dodge",
+  "loop": false,
+  "inplace": true
+ },
+ {
+  "src": "takes2/dodge_s1.npz",
+  "legs": "ik",
+  "fps": 24,
+  "name": "dodge_2",
+  "loop": false,
+  "inplace": true
+ },
+ {
+  "src": "takes2/idle_pockets_s0.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_pockets",
+  "loop": true,
+  "inplace": false,
+  "start": 10,
+  "end": 232
+ },
+ {
+  "src": "takes2/idle_pockets_s1.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_pockets_2",
+  "loop": true,
+  "inplace": false,
+  "start": 10,
+  "end": 156
+ },
+ {
+  "src": "takes2/fall_lie_getup_s1.npz",
+  "legs": "fk",
+  "fps": 24,
+  "name": "fall",
+  "loop": false,
+  "inplace": true,
+  "start": 0,
+  "end": 67
+ },
+ {
+  "src": "takes2/fall_lie_getup_s1.npz",
+  "legs": "fk",
+  "fps": 10,
+  "name": "down",
+  "loop": true,
+  "start": 67,
+  "end": 118
+ },
+ {
+  "src": "takes2/fall_lie_getup_s1.npz",
+  "legs": "fk",
+  "fps": 24,
+  "name": "getup",
+  "loop": false,
+  "inplace": true,
+  "start": 168,
+  "end": 284
+ },
+ {
+  "src": "takes2/fall_lie_getup_s2.npz",
+  "legs": "fk",
+  "fps": 24,
+  "name": "fall_2",
+  "loop": false,
+  "inplace": true,
+  "start": 0,
+  "end": 43
+ },
+ {
+  "src": "takes2/fall_lie_getup_s2.npz",
+  "legs": "fk",
+  "fps": 10,
+  "name": "down_2",
+  "loop": true,
+  "start": 43,
+  "end": 117
+ },
+ {
+  "src": "takes2/fall_lie_getup_s2.npz",
+  "legs": "fk",
+  "fps": 24,
+  "name": "getup_2",
+  "loop": false,
+  "inplace": true,
+  "start": 189,
+  "end": 284
+ },
+ {
+  "src": "takes2/sit_s2.npz",
+  "legs": "fk",
+  "fps": 10,
+  "name": "sit",
+  "loop": true,
+  "inplace": false,
+  "start": 47,
+  "end": 176
+ },
+ {
+  "src": "takes2/sit_s0.npz",
+  "legs": "fk",
+  "fps": 10,
+  "name": "sit_2",
+  "loop": true,
+  "inplace": false,
+  "start": 11,
+  "end": 191
+ },
+ {
+  "src": "takes2/drive_s1.npz",
+  "legs": "fk",
+  "fps": 10,
+  "name": "drive",
+  "loop": true,
+  "inplace": false,
+  "start": 30,
+  "end": 120
+ },
+ {
+  "src": "takes2/drive_s3.npz",
+  "legs": "fk",
+  "fps": 10,
+  "name": "drive_2",
+  "loop": true,
+  "inplace": false,
+  "start": 65,
+  "end": 155
+ },
+ {
+  "src": "takes2/car_enter_s1.npz",
+  "legs": "fk",
+  "fps": 24,
+  "name": "car_enter",
+  "loop": false,
+  "inplace": true
+ },
+ {
+  "src": "takes2/car_enter_s3.npz",
+  "legs": "fk",
+  "fps": 24,
+  "name": "car_enter_2",
+  "loop": false,
+  "inplace": true
+ },
+ {
+  "src": "takes3/pensioner_shuffle_s3.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "pensioner_shuffle",
+  "loop": true,
+  "inplace": false,
+  "start": 207,
+  "end": 239
+ },
+ {
+  "src": "takes3/drunk_stagger_s5.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "drunk_stagger",
+  "loop": true,
+  "inplace": false,
+  "start": 35,
+  "end": 168
+ },
+ {
+  "src": "takes3/drunk_stagger_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "drunk_stagger_2",
+  "loop": true,
+  "inplace": false,
+  "start": 55,
+  "end": 183
+ },
+ {
+  "src": "takes3/stroll_plain_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "stroll_plain",
+  "loop": true,
+  "inplace": false,
+  "start": 88,
+  "end": 122
+ },
+ {
+  "src": "takes3/stroll_plain_s5.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "stroll_plain_2",
+  "loop": true,
+  "inplace": false,
+  "start": 63,
+  "end": 99
+ },
+ {
+  "src": "takes3/walk_tired_s2.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_tired",
+  "loop": true,
+  "inplace": false,
+  "start": 92,
+  "end": 149
+ },
+ {
+  "src": "takes3/walk_tired_s4.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "walk_tired_2",
+  "loop": true,
+  "inplace": false,
+  "start": 98,
+  "end": 158
+ },
+ {
+  "src": "takes4/idle_wait_s2.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_wait",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 269
+ },
+ {
+  "src": "takes4/idle_wait_s3.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_wait_2",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 269
+ },
+ {
+  "src": "takes4/idle_cold_s3.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_cold",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 239
+ },
+ {
+  "src": "takes4/idle_cold_s2.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_cold_2",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 239
+ },
+ {
+  "src": "takes4/idle_cold_hands_s0.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_cold_hands",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 239
+ },
+ {
+  "src": "takes4/idle_cold_hands_s2.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_cold_hands_2",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 239
+ },
+ {
+  "src": "takes4/idle_smoke_s2.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_smoke",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 239
+ },
+ {
+  "src": "takes4/idle_smoke_s0.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_smoke_2",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 239
+ },
+ {
+  "src": "takes4/idle_smoke_tap_s0.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_smoke_tap",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 239
+ },
+ {
+  "src": "takes4/idle_smoke_tap_s2.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "idle_smoke_tap_2",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 239
+ },
+ {
+  "src": "takes4/kiosk_argue_s2.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "kiosk_argue",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 209
+ },
+ {
+  "src": "takes4/kiosk_argue_s3.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "kiosk_argue_2",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 209
+ },
+ {
+  "src": "takes4/kiosk_shrug_s2.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "kiosk_shrug",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 209
+ },
+ {
+  "src": "takes4/kiosk_shrug_s1.npz",
+  "legs": "ik",
+  "fps": 10,
+  "name": "kiosk_shrug_2",
+  "loop": true,
+  "inplace": false,
+  "start": 0,
+  "end": 209
+ }
+]

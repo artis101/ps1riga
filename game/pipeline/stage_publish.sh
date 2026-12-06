@@ -15,7 +15,7 @@ done
 for d in volga-24 vaz-2101 vaz-2106 vaz-2108 moskvich-412 zaz-968m raf-2203 uaz-469 mercedes-w124 mercedes-w140 audi-80-b3; do
   mkdir -p "$OUT/veh/$d"; cp "$SRC/vehicles/$d"/*.js "$OUT/veh/$d/"
 done
-mkdir -p "$OUT/chr"; cp "$SRC"/characters/atlas.js "$SRC"/characters/character.js "$SRC"/characters/animator.js "$OUT/chr/"
+mkdir -p "$OUT/chr"; cp "$SRC"/characters/atlas.js "$SRC"/characters/character.js "$SRC"/characters/animator.js "$SRC"/characters/mocap.js "$SRC"/characters/mocap-data.js "$OUT/chr/"
 sed -e 's#"three": "./vendor/three.module.js", "lm/": "../landmarks/", "veh/": "../vehicles/", "chr/": "../characters/"#"three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "lm/": "./lm/", "veh/": "./veh/", "chr/": "./chr/"#' \
     -e 's#<script type="module" src="./js/main.js"></script>#<script>window.RIGA_DATA="./data/riga.json";</script>\n<script type="module" src="./js/main.js"></script>#' \
     "$SRC/game/index.html" > "$OUT/index.html"

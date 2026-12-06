@@ -31,8 +31,9 @@
     <h2>Body</h2><div id="build"></div>
     <h2>Modules</h2><div id="mods"></div>
     <h2>Animation</h2><div id="anims"></div>
+    <h2>Kimodo clips</h2><div id="mocap"></div>
     <label><span>speed m/s</span><input type="range" id="speed" min="0.3" max="8" step="0.1" value="1.4"><b id="speedv">1.4</b></label>
-    <label><span>idle as</span><select id="variant"><option>stand</option><option>pockets</option><option>cold</option><option>smoke</option></select></label>
+    <label><span>idle as</span><select id="variant"><option>stand</option><option>pockets</option><option>cold</option><option>smoke</option><option>argue</option></select></label>
     <label><span>steer</span><input type="range" id="steer" min="-1" max="1" step="0.01" value="0"></label>
   </div>
   <div id="streetui" hidden><h2>Street</h2><button id="scare">Scare them</button><button id="knock">Knock one over</button></div>
@@ -46,6 +47,7 @@
 import * as THREE from 'three';
 import { createCharacter, randomPerson, PRESETS, TOPS, BOTTOMS, SHOES, HAIR, HATS, BAGS, PALETTE } from './character.js';
 import { CharacterAnimator } from './animator.js';
+import { MOCAP_NAMES } from './mocap.js';
 
 const q = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
@@ -119,7 +121,8 @@ function syncUI() {
   sel('m_scarf', 'scarf', ['no', 'yes']).onchange = (e) => { opts.outfit.scarf = e.target.value === 'yes' ? PALETTE.scarf[0] : null; hero.c.userData.rebuild(opts); };
   const P = $('preset'); P.innerHTML = Object.keys(PRESETS).map((k) => `<option>${k}</option>`).join(''); P.onchange = () => setHero(PRESETS[P.value]);
   let seed = Number(q.get('seed') || 1); $('random').onclick = () => setHero(randomPerson(seed++));
-  for (const a of ['idle', 'walk', 'run', 'flee', 'fall', 'getup', 'enter', 'drive', 'exit', 'sit']) { const b = document.createElement('button'); b.textContent = a; b.dataset.anim = a; b.onclick = () => setAnim(a); $('anims').appendChild(b); }
+  for (const a of ['idle', 'walk', 'run', 'flee', 'dodge', 'fall', 'down', 'getup', 'enter', 'drive', 'exit', 'sit']) { const b = document.createElement('button'); b.textContent = a; b.dataset.anim = a; b.onclick = () => setAnim(a); $('anims').appendChild(b); }
+  for (const a of MOCAP_NAMES) { const b = document.createElement('button'); b.textContent = a.replace(/_/g, ' '); b.dataset.anim = a; b.onclick = () => setAnim(a); $('mocap').appendChild(b); }
   $('speed').oninput = (e) => { $('speedv').textContent = e.target.value; };
   $('variant').onchange = () => { if (anim === 'idle') hero.a.play('idle', { variant: $('variant').value, restart: true }); };
   document.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
@@ -198,7 +201,7 @@ function step(dt, time) {
   const speed = Number($('speed').value);
   if (mode === 'studio' && hero) {
     const a = hero.a; a.update(dt, { speed, steer: Number($('steer').value) });
-    if (anim === 'walk' || anim === 'run' || anim === 'flee') cobble.offset.y -= speed * dt / 3; else if (a.done && anim === 'fall' && a.time > 2.2) setAnim('getup'); else if (a.done && (anim === 'getup' || anim === 'exit')) setAnim('idle'); else if (a.done && anim === 'enter' && a.time > 1.8) setAnim('exit');
+    if (anim === 'walk' || anim === 'run' || anim === 'flee' || (a.mo && a.mo.loop && a.mo.speed > 0.05)) cobble.offset.y -= speed * dt / 3; else if (a.mo && a.done && a.mt > a.mo.duration + 1) setAnim(anim); else if (a.done && anim === 'fall' && a.time > 2.2) setAnim('getup'); else if (a.done && (anim === 'getup' || anim === 'exit')) setAnim('idle'); else if (a.done && anim === 'enter' && a.time > 1.8) setAnim('exit');
     car.userData.wheel.rotation.z = -Number($('steer').value) * 1.5;
     if (helper) helper.visible = $('bones').checked; else if ($('bones').checked) { helper = new THREE.SkeletonHelper(hero.c); helper.material.depthTest = false; scene.add(helper); }
   } else if (mode === 'range') { for (const p of people) p.a.update(dt, { speed: p.v }); }

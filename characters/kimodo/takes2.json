@@ -1,0 +1,101 @@
+[
+ {
+  "name": "stroll_look",
+  "loop": true,
+  "dur": 7,
+  "period": [
+   24,
+   60
+  ],
+  "prompt": "A person walks forward casually and slowly, looking around",
+  "travels": true
+ },
+ {
+  "name": "walk_carry",
+  "loop": true,
+  "dur": 6,
+  "period": [
+   24,
+   50
+  ],
+  "prompt": "A person walks forward carrying a heavy bag in the right hand, the right arm hanging straight down",
+  "travels": true
+ },
+ {
+  "name": "walk_hips",
+  "loop": true,
+  "dur": 6,
+  "period": [
+   22,
+   50
+  ],
+  "prompt": "A woman walks forward with small quick steps and swaying hips",
+  "travels": true
+ },
+ {
+  "name": "flee",
+  "loop": true,
+  "dur": 5,
+  "period": [
+   14,
+   34
+  ],
+  "prompt": "A scared person runs forward fast with both hands raised to cover the head",
+  "travels": true
+ },
+ {
+  "name": "dodge",
+  "loop": false,
+  "dur": 1.6,
+  "inplace": true,
+  "prompt": "A scared person quickly jumps to the side to get out of the way with the arms raised"
+ },
+ {
+  "name": "idle_pockets",
+  "loop": true,
+  "dur": 8,
+  "period": [
+   90,
+   230
+  ],
+  "prompt": "A person stands still with both hands in the coat pockets, shifting weight and looking around"
+ },
+ {
+  "name": "fall_lie_getup",
+  "loop": false,
+  "dur": 9.5,
+  "inplace": true,
+  "legs": "fk",
+  "prompt": "A person loses balance and falls backward onto the back, lies on the ground for a moment, then rolls to the side and stands back up"
+ },
+ {
+  "name": "sit",
+  "loop": true,
+  "dur": 8,
+  "period": [
+   90,
+   230
+  ],
+  "legs": "fk",
+  "prompt": "A person sits on a chair with the hands resting on the thighs, breathing calmly"
+ },
+ {
+  "name": "drive",
+  "loop": true,
+  "dur": 8,
+  "period": [
+   90,
+   230
+  ],
+  "legs": "fk",
+  "prompt": "A person sits on a chair and holds a steering wheel in front of them with both hands, turning it slightly"
+ },
+ {
+  "name": "car_enter",
+  "loop": false,
+  "dur": 2.5,
+  "inplace": true,
+  "legs": "fk",
+  "prompt": "A person steps forward, turns to the left, ducks the head and sits down onto a low seat"
+ }
+]

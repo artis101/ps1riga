@@ -41,7 +41,7 @@ const DEFAULT_SPEC = { name: 'Car', top: 32, acc: 6, grip: 8.5, mass: 1100 };
 const BRAKE = 15, WALK = 3.2, RUN = 7.5, PR = 0.34;   // player radius on foot
 
 // ---------------------------------------------------------------- people: the procedural characters (characters/character.js)
-// One skinned mesh and one draw call each, animated in code (characters/animator.js): no baked frames.
+// One skinned mesh and one draw call each, animated by Kimodo clips with IK on top (characters/animator.js).
 // A figure stands on the footway layer; its dark contact patch sits on the shadow layer.
 const LOD_FAR = 32;   // metres: beyond this a person is drawn with the plain mesh (a quarter of the triangles)
 function makeFigure(opts, seed) {
@@ -379,7 +379,8 @@ export function createSandbox(ctx) {
   const peds = [];
   function newPed() {
     const { mesh, anim, V } = makeFigure(randomPerson(figSeed), figSeed++); mesh.visible = false; scene.add(mesh);
-    return { mesh, anim, V, idle: ['stand', 'pockets', 'stand', 'cold', 'pockets', 'smoke'][figSeed % 6], x: 0, z: 0, yaw: 0, state: 'off', t: 0, line: null, i: 0, dir: 1, sp: 1.3, ph: rand() * 6.28, vx: 0, vz: 0, fx: 0, fz: 0, side: rand() < 0.5 ? -1 : 1, anchor: null, look: 0 };
+    const g = (figSeed * 0.618034) % 1;   // most walk as their body does (animator.js); a few are drunk or hunched against the cold
+    return { mesh, anim, V, gait: g < 0.05 ? 'stagger' : g > 0.86 ? 'hunched' : null, idle: ['stand', 'pockets', 'stand', 'cold', 'pockets', 'smoke'][figSeed % 6], x: 0, z: 0, yaw: 0, state: 'off', t: 0, line: null, i: 0, dir: 1, sp: 1.3, ph: rand() * 6.28, vx: 0, vz: 0, fx: 0, fz: 0, side: rand() < 0.5 ? -1 : 1, anchor: null, look: 0 };
   }
   for (let i = 0; i < PEDS; i++) peds.push(newPed());
   // nobody stands in anybody (two figures in one spot would also share surfaces: depth rules)
@@ -444,9 +445,10 @@ export function createSandbox(ctx) {
         ti = clamp(p.i + p.dir, 0, p.line.pts.length - 1);
       }
       const q = p.line.pts[ti], dx = q[0] - p.x, dz = q[1] - p.z, d = hyp(dx, dz);
+      const nat = p.anim.naturalSpeed(), ws = nat ? Math.max(nat * 0.8, Math.min(nat * 1.3, p.sp)) : p.sp;   // near the pace their walk was made at, so the steps fit
       if (d < 0.5) { p.i = ti; if (rand() < 0.03) { p.state = 'idle'; p.t = 2 + rand() * 6; } }
-      else { p.x += dx / d * p.sp * dt; p.z += dz / d * p.sp * dt; p.yaw += wrap(Math.atan2(-dx, -dz) - p.yaw) * Math.min(1, dt * 6); }
-      kind = 'walk'; sp = p.sp;
+      else { p.x += dx / d * ws * dt; p.z += dz / d * ws * dt; p.yaw += wrap(Math.atan2(-dx, -dz) - p.yaw) * Math.min(1, dt * 6); }
+      kind = 'walk'; sp = ws;
     } else if (p.state === 'idle') {
       p.t -= dt; if (p.t <= 0) p.state = 'walk';
       if (p.look > 0) { p.look -= dt; p.yaw += wrap(Math.atan2(-(P.x - p.x), -(P.z - p.z)) - p.yaw) * Math.min(1, dt * 5); }
@@ -464,14 +466,14 @@ export function createSandbox(ctx) {
     } else if (p.state === 'down') {
       const v = hyp(p.vx, p.vz);
       if (v > 0.05) { movePed(p, p.vx * dt, p.vz * dt); const k = Math.max(0, v - 9 * dt) / v; p.vx *= k; p.vz *= k; }
-      p.t -= dt; if (p.t <= 0) { p.state = 'flee'; p.t = 4 + rand() * 3; const dx = p.x - P.x, dz = p.z - P.z, l = hyp(dx, dz) || 1; p.fx = dx / l; p.fz = dz / l; }
+      p.t -= dt; if (p.t <= 0 && p.anim.state === 'getup' && p.anim.done) { p.state = 'flee'; p.t = 4 + rand() * 3; const dx = p.x - P.x, dz = p.z - P.z, l = hyp(dx, dz) || 1; p.fx = dx / l; p.fz = dz / l; }
       kind = 'down';
     }
     // animation: the animator turns speed into steps, so feet do not slide
     const a = p.anim;
-    if (kind === 'down') { if (p.t < 1.9) { if (a.state === 'fall') a.play('getup'); } else if (a.state !== 'fall') a.play('fall'); }
+    if (kind === 'down') { if (a.state === 'getup') { /* until it ends */ } else if (p.t < 0.6) a.play('getup'); else if (a.state === 'fall' && a.done) a.play('down'); else if (a.state !== 'fall' && a.state !== 'down') a.play('fall'); }
     else if (kind === 'run') a.play(p.state === 'dodge' ? 'dodge' : 'flee');
-    else if (kind === 'walk') a.play('walk');
+    else if (kind === 'walk') a.play('walk', { gait: p.gait });
     else a.play('idle', { variant: p.idle });
     if (p.mesh.visible) a.update(dt, { speed: sp });
     p.mesh.position.x = p.x; p.mesh.position.z = p.z; p.mesh.rotation.y = p.yaw;
