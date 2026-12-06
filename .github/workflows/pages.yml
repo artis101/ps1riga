@@ -1,0 +1,58 @@
+# Builds the playable game and deploys it to GitHub Pages on every push to main.
+# The build is game/pipeline/stage_publish.sh: it runs the coplanarity (z-fighting) guard in headless
+# Chrome first, so a commit that breaks the depth rules is not deployed.
+name: Deploy game to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the browser driver for the depth guard
+        run: npm install -g playwright-core
+
+      - name: Build the game
+        env:
+          CHROME: /usr/bin/google-chrome
+        run: |
+          sh game/pipeline/stage_publish.sh "$RUNNER_TEMP/site"
+          # Serve the vendored three.js from the site itself instead of jsDelivr.
+          cp -r game/vendor "$RUNNER_TEMP/site/vendor"
+          sed -i 's#https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js#./vendor/three.module.js#' "$RUNNER_TEMP/site/index.html"
+          grep -q '"three": "./vendor/three.module.js"' "$RUNNER_TEMP/site/index.html"
+          touch "$RUNNER_TEMP/site/.nojekyll"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
