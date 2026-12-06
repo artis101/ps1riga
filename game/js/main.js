@@ -1,4 +1,4 @@
-// Rīga 1994: walk Old Rīga from Town Hall Square. Assembles the shared map, look, landmarks, trams and cars.
+// Rīga 1994: walk and drive Old Rīga from Town Hall Square, and over the Stone Bridge to Āgenskalns. Assembles the shared map, look, landmarks, trams and cars.
 import * as THREE from 'three';
 import * as CV from './cv.js';
 import { addSceneLights, adoptPS1 } from './adopt.js';
@@ -13,8 +13,9 @@ import { createHouseOfBlackheads, createTownHallSquareSurroundings, setPS1Resolu
 import { createThreeBrothers } from 'lm/three-brothers/three_brothers.js';
 import { createCentralMarket } from 'lm/central-market/central_market.js';
 import { createFreedomMonument } from 'lm/freedom-monument/freedom-monument.js';
+import { createAgenskalnsMarket } from 'lm/agenskalns-market/agenskalns_market.js';
 
-const DATA = window.RIGA_DATA || '../riga-map/riga-oldtown.json';
+const DATA = window.RIGA_DATA || '../riga-map/riga.json';
 const Q = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const status = (t) => { $('load').textContent = t; };
@@ -34,6 +35,7 @@ const SIGHTS = [
   { id: 'brothers', lv: 'Trīs brāļi', en: 'The Three Brothers', x: -240.5, z: -174.4, r: 25 },
   { id: 'market', lv: 'Centrāltirgus', en: 'Central Market', x: 451.4, z: 518.0, r: 90 },
   { id: 'freedom', lv: 'Brīvības piemineklis', en: 'Freedom Monument', x: 305.4, z: -301.7, r: 40 },
+  { id: 'agenskalns', lv: 'Āgenskalna tirgus', en: 'Āgenskalns Market, over the Stone Bridge', x: -2202.7, z: 1437.5, r: 48 },
 ];
 
 async function main() {
@@ -57,9 +59,9 @@ async function main() {
   setPS1Resolution(1e7, 1e7);   // Blackheads ships optional vertex snapping; the project turned snapping off
   addSceneLights(scene);
 
-  status('Loading the map of Vecrīga…'); await tick();
+  status('Loading the map of Rīga…'); await tick();
   const D = await (await fetch(DATA)).json();
-  status('Building 1,000 houses…'); await tick();
+  status(`Building ${Math.round(D.buildings.length / 100) * 100} houses…`.replace(/(\d)(\d{3}) /, '$1,$2 ')); await tick();
   const t0 = performance.now();
   const city = buildCity(D);
   scene.add(city.group);
@@ -77,6 +79,7 @@ async function main() {
   tryPlace('brothers', createThreeBrothers);
   tryPlace('market', () => createCentralMarket({ surroundings: false, life: false, backdrop: true }));
   tryPlace('freedom', () => createFreedomMonument());
+  tryPlace('agenskalns', createAgenskalnsMarket);
 
   // Town Hall Square life: Christmas tree, kiosk, a few still figures, a dog, crows (riga-street props)
   const life = new CV.Model(false), halos = new CV.Halos();
@@ -88,7 +91,7 @@ async function main() {
   let seed = 1994; const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const trams = makeTrams(scene, city, rand);
   const traffic = makeTraffic(scene, city, rand, { count: Number(Q.get('cars')) || 34 });
-  const parked = parkCars(scene, city, rand, { count: Number(Q.get('parked')) || 110 });
+  const parked = parkCars(scene, city, rand, { count: Number(Q.get('parked')) || 260 });
   squareCars(scene, rand);
 
   // The sky is its own scene: the post pass draws it first, clears depth, then draws the world, so the moon can never show through a wall.
@@ -100,7 +103,8 @@ async function main() {
   P.yaw = Math.atan2(-(-85.3 - P.x), -(183.7 - P.z));
   if (Q.get('x')) { P.x = +Q.get('x'); P.z = +Q.get('z'); P.yaw = +(Q.get('yaw') || 0); }
   if (Q.get('fly')) { P.fly = true; P.y = +Q.get('fly'); P.pitch = -0.5; }
-  const blocked = (x, z) => city.heightAt(x, z) > 0.9 || city.waterAt(x, z) || Math.abs(x) > 600 || Math.abs(z) > 620;
+  const CB = city.bounds, EDGE = 38;   // how far past the mapped area the player may go
+  const blocked = (x, z) => city.heightAt(x, z) > 0.9 || (city.waterAt(x, z) && !city.deckAt(x, z)) || x < CB.X0 - EDGE || x > CB.X0 + CB.WX + EDGE || z < CB.Z0 - EDGE || z > CB.Z0 + CB.WZ + EDGE;
   const free = (x, z) => !blocked(x + RADIUS, z) && !blocked(x - RADIUS, z) && !blocked(x, z + RADIUS) && !blocked(x, z - RADIUS);
   const keys = {};
   addEventListener('keydown', (e) => {
@@ -138,7 +142,7 @@ async function main() {
   // the open-world layer: the player on foot and in cars, collisions, pedestrians, cars left about (sandbox.js)
   const sandbox = createSandbox({ scene, camera, city, D, P, keys, touch, traffic, trams, toast, mapOpen: () => map.open, standing: squareLife.spots || [] });
   $('load').remove(); $('help').hidden = false;
-  toast('<b>RĀTSLAUKUMS</b><br>Town Hall Square, a still December afternoon');
+  if (!Q.get('x')) toast('<b>RĀTSLAUKUMS</b><br>Town Hall Square, a still December afternoon');
 
   // ---------------------------------------------------------------- loop
   let last = performance.now(), time = 0, fpsAcc = 0, fpsN = 0;

@@ -110,8 +110,8 @@ export function createSandbox(ctx) {
     const d = g.getImageData(0, 0, DW, DH).data, m = new Uint8Array(DW * DH); for (let i = 0; i < m.length; i++) m[i] = d[i * 4] > 127 ? 1 : 0; return m;
   })();
   const deckAt = (x, z) => { const i = Math.floor(x - B.X0), j = Math.floor(z - B.Z0); return i >= 0 && j >= 0 && i < DW && j < DH && deck[j * DW + i] === 1; };
-  const water = (x, z) => city.waterAt(x, z) && !deckAt(x, z);
-  const solid = (x, z) => city.heightAt(x, z) > 0.6 || Math.abs(x) > 600 || Math.abs(z) > 620;
+  const water = (x, z) => city.waterAt(x, z) && !deckAt(x, z) && !city.deckAt(x, z);
+  const EDGE = 38, solid = (x, z) => city.heightAt(x, z) > 0.6 || x < B.X0 - EDGE || x > B.X0 + B.WX + EDGE || z < B.Z0 - EDGE || z > B.Z0 + B.WZ + EDGE;
   const walkable = (x, z, r = PR) => !(solid(x + r, z) || solid(x - r, z) || solid(x, z + r) || solid(x, z - r) || water(x, z));
   const TREE_R = 0.24, treeGrid = new Map(), tkey = (x, z) => Math.floor(x / 8) * 4096 + Math.floor(z / 8);
   const addRound = (x, z, r) => { const k = tkey(x, z); if (!treeGrid.has(k)) treeGrid.set(k, []); treeGrid.get(k).push([x, z, r]); };
@@ -477,7 +477,7 @@ export function createSandbox(ctx) {
   const nearTrack = (x, z, r) => city.tracks.some((t) => t.some((p, i) => i < t.length - 1 && Math.abs(p[0] - x) < 150 && segDist(x, z, p, t[i + 1]) < r));
   const nearLane = (x, z, r) => laneDist(x, z, r) < Infinity;
   (function leaveCars() {
-    const want = Number(Q.get('standing') ?? 46), E = traffic.graph.edges.filter((e) => e.c !== 'trunk' && e.pts.length > 1); let tries = 0, made = 0;
+    const want = Number(Q.get('standing') ?? 100), E = traffic.graph.edges.filter((e) => e.c !== 'trunk' && e.pts.length > 1); let tries = 0, made = 0;
     const taken = traffic.all.map((c) => [c.car.position.x, c.car.position.z]);
     while (made < want && tries++ < want * 60) {
       const e = E[Math.floor(rand() * E.length)], i = Math.floor(rand() * (e.pts.length - 1)), a = e.pts[i], b = e.pts[i + 1], L = hyp(b[0] - a[0], b[1] - a[1]); if (L < 9) continue;

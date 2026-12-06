@@ -1,6 +1,6 @@
 # Rīga 1994
 
-A browser game in a PS1 / low-poly style, set in Old Rīga (Vecrīga) in the 1990s. Walk the real street layout, get into any car, ride along with Tatra trams and visit the landmarks. Everything is generated: geometry, textures, characters, animation and engine sounds are all made in code from real map data, with no third-party art or recordings. The look is inspired by Alex Colville's paintings, with PS1-era resolution and colour but without vertex jitter, affine texture warp or z-fighting.
+A browser game in a PS1 / low-poly style, set in Rīga in the 1990s: Old Rīga (Vecrīga), the Daugava with its bridges, and Āgenskalns on the far bank. Walk the real street layout, get into any car, ride along with Tatra trams and visit the landmarks. Everything is generated: geometry, textures, characters, animation and engine sounds are all made in code from real map data, with no third-party art or recordings. The look is inspired by Alex Colville's paintings, with PS1-era resolution and colour but without vertex jitter, affine texture warp or z-fighting.
 
 Built with three.js (vendored, no build step).
 
@@ -21,8 +21,8 @@ Controls, URL options and how the pieces fit together are in [game/README.md](ga
 | --- | --- |
 | `game/` | The playable game: city builder, traffic, open-world sandbox, map, engine sound synth, depth checks, build/publish scripts. |
 | `art-direction/` | The shared Colville-inspired PS1 shader and procedural textures, with reference frames. |
-| `riga-map/` | Old Rīga map data (buildings, streets, water, trees, landmarks) built from Overture Maps / OSM, plus the pipeline that makes it. |
-| `landmarks/` | Procedural landmark models: House of the Blackheads, St. Peter's, Riga Cathedral, Three Brothers, Central Market, Freedom Monument. Each has a preview page and README. |
+| `riga-map/` | Map data for Old Rīga, the river and Āgenskalns (buildings, streets, water, trees, landmarks) built from Overture Maps / OSM, plus the pipeline that makes it. |
+| `landmarks/` | Procedural landmark models: House of the Blackheads, St. Peter's, Riga Cathedral, Three Brothers, Central Market, Freedom Monument, Āgenskalns Market. Each has a preview page and README. |
 | `vehicles/` | Procedural 1990s cars (VAZ, Moskvich, Volga, ZAZ, UAZ, RAF, Audi, Mercedes) and the Tatra T3SU tram, each with a preview page and README. |
 | `characters/` | Modular procedural people (builds, 1990s clothing) and the code animator used for the player and pedestrians. |
 | `riga-street/` | The first street-scene prototype the art direction was developed in (three.js r128). |
