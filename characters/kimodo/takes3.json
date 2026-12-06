@@ -1,10 +1,46 @@
 [
- {"name": "pensioner_shuffle", "loop": true, "dur": 8, "period": [26, 70], "travels": true,
-  "prompt": "An old person walks forward slowly with short steps, the back bent forward"},
- {"name": "drunk_stagger", "loop": true, "dur": 9, "period": [50, 200], "travels": true,
-  "prompt": "A drunk person walks forward, swaying and stumbling from side to side"},
- {"name": "stroll_plain", "loop": true, "dur": 6, "period": [24, 50], "travels": true,
-  "prompt": "A person walks forward at a normal pace"},
- {"name": "walk_tired", "loop": true, "dur": 7, "period": [24, 60], "travels": true,
-  "prompt": "A tired person walks forward slowly with the shoulders slumped and the head down"}
+ {
+  "name": "pensioner_shuffle",
+  "loop": true,
+  "dur": 8,
+  "period": [
+   26,
+   70
+  ],
+  "travels": true,
+  "prompt": "An old person walks forward at a steady pace with short steps, slightly hunched"
+ },
+ {
+  "name": "drunk_stagger",
+  "loop": true,
+  "dur": 9,
+  "period": [
+   50,
+   200
+  ],
+  "travels": true,
+  "prompt": "A drunk person walks forward, swaying and stumbling from side to side"
+ },
+ {
+  "name": "stroll_plain",
+  "loop": true,
+  "dur": 6,
+  "period": [
+   24,
+   50
+  ],
+  "travels": true,
+  "prompt": "A person walks forward at a normal pace"
+ },
+ {
+  "name": "walk_tired",
+  "loop": true,
+  "dur": 7,
+  "period": [
+   24,
+   60
+  ],
+  "travels": true,
+  "prompt": "A tired person walks forward at a normal pace with the shoulders slumped and the head down"
+ }
 ]

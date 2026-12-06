@@ -386,14 +386,24 @@
   "inplace": true
  },
  {
-  "src": "takes3/pensioner_shuffle_s3.npz",
+  "src": "takes3/pensioner_shuffle_s4.npz",
   "legs": "ik",
   "fps": 20,
   "name": "pensioner_shuffle",
   "loop": true,
   "inplace": false,
-  "start": 207,
-  "end": 239
+  "start": 58,
+  "end": 113
+ },
+ {
+  "src": "takes3/pensioner_shuffle_s0.npz",
+  "legs": "ik",
+  "fps": 20,
+  "name": "pensioner_shuffle_2",
+  "loop": true,
+  "inplace": false,
+  "start": 67,
+  "end": 108
  },
  {
   "src": "takes3/drunk_stagger_s5.npz",
@@ -436,24 +446,24 @@
   "end": 99
  },
  {
-  "src": "takes3/walk_tired_s2.npz",
+  "src": "takes3/walk_tired_s1.npz",
   "legs": "ik",
   "fps": 20,
   "name": "walk_tired",
   "loop": true,
   "inplace": false,
-  "start": 92,
-  "end": 149
+  "start": 46,
+  "end": 106
  },
  {
-  "src": "takes3/walk_tired_s4.npz",
+  "src": "takes3/walk_tired_s0.npz",
   "legs": "ik",
   "fps": 20,
   "name": "walk_tired_2",
   "loop": true,
   "inplace": false,
-  "start": 98,
-  "end": 158
+  "start": 132,
+  "end": 182
  },
  {
   "src": "takes4/idle_wait_s2.npz",

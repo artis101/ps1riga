@@ -383,7 +383,7 @@ export function createSandbox(ctx) {
   function newPed() {
     const { mesh, anim, V } = makeFigure(randomPerson(figSeed), figSeed++); mesh.visible = false; scene.add(mesh);
     const g = (figSeed * 0.618034) % 1;   // most walk as their body does (animator.js); a few are drunk or hunched against the cold
-    return { mesh, anim, V, gait: g < 0.05 ? 'stagger' : g > 0.86 ? 'hunched' : null, idle: ['stand', 'pockets', 'stand', 'cold', 'pockets', 'smoke'][figSeed % 6], x: 0, z: 0, yaw: 0, state: 'off', t: 0, line: null, i: 0, dir: 1, sp: 1.3, ph: rand() * 6.28, vx: 0, vz: 0, fx: 0, fz: 0, side: rand() < 0.5 ? -1 : 1, anchor: null, look: 0 };
+    return { mesh, anim, V, gait: g < 0.05 ? 'stagger' : g > 0.86 ? 'hunched' : null, idle: ['stand', 'pockets', 'stand', 'cold', 'pockets', 'smoke', 'argue'][figSeed % 7], x: 0, z: 0, yaw: 0, state: 'off', t: 0, line: null, i: 0, dir: 1, sp: 1.3, ph: rand() * 6.28, vx: 0, vz: 0, fx: 0, fz: 0, side: rand() < 0.5 ? -1 : 1, anchor: null, look: 0 };
   }
   for (let i = 0; i < PEDS; i++) peds.push(newPed());
   // nobody stands in anybody (two figures in one spot would also share surfaces: depth rules)
@@ -448,7 +448,7 @@ export function createSandbox(ctx) {
         ti = clamp(p.i + p.dir, 0, p.line.pts.length - 1);
       }
       const q = p.line.pts[ti], dx = q[0] - p.x, dz = q[1] - p.z, d = hyp(dx, dz);
-      const nat = p.anim.naturalSpeed(), ws = nat ? Math.max(nat * 0.8, Math.min(nat * 1.3, p.sp)) : p.sp;   // near the pace their walk was made at, so the steps fit
+      const nat = p.anim.naturalSpeed(), ws = nat ? Math.max(nat * 0.8, Math.min(nat * 1.6, p.sp)) : p.sp;   // near the pace their walk was made at, so the steps fit
       if (d < 0.5) { p.i = ti; if (rand() < 0.03) { p.state = 'idle'; p.t = 2 + rand() * 6; } }
       else { p.x += dx / d * ws * dt; p.z += dz / d * ws * dt; p.yaw += wrap(Math.atan2(-dx, -dz) - p.yaw) * Math.min(1, dt * 6); }
       kind = 'walk'; sp = ws;
@@ -469,13 +469,13 @@ export function createSandbox(ctx) {
     } else if (p.state === 'down') {
       const v = hyp(p.vx, p.vz);
       if (v > 0.05) { movePed(p, p.vx * dt, p.vz * dt); const k = Math.max(0, v - 9 * dt) / v; p.vx *= k; p.vz *= k; }
-      p.t -= dt; if (p.t <= 0 && p.anim.state === 'getup' && p.anim.done) { p.state = 'flee'; p.t = 4 + rand() * 3; const dx = p.x - P.x, dz = p.z - P.z, l = hyp(dx, dz) || 1; p.fx = dx / l; p.fz = dz / l; }
+      p.t -= dt; if (p.t <= 0 && ((p.anim.state === 'getup' && p.anim.done) || !p.mesh.visible)) { p.state = 'flee'; p.t = 4 + rand() * 3; const dx = p.x - P.x, dz = p.z - P.z, l = hyp(dx, dz) || 1; p.fx = dx / l; p.fz = dz / l; }
       kind = 'down';
     }
     // animation: the animator turns speed into steps, so feet do not slide
     const a = p.anim;
-    if (kind === 'down') { if (a.state === 'getup') { /* until it ends */ } else if (p.t < 0.6) a.play('getup'); else if (a.state === 'fall' && a.done) a.play('down'); else if (a.state !== 'fall' && a.state !== 'down') a.play('fall'); }
-    else if (kind === 'run') a.play(p.state === 'dodge' ? 'dodge' : 'flee');
+    if (kind === 'down') { if (a.state === 'getup') { /* until it ends */ } else if (p.t < 0.6 && a.state === 'down') a.play('getup'); else if (a.state === 'fall' && a.done) a.play('down'); else if (a.state !== 'fall' && a.state !== 'down') a.play('fall'); }
+    else if (kind === 'run') a.play(p.state === 'dodge' && !(a.state === 'dodge' && a.done) && a.state !== 'flee' ? 'dodge' : 'flee');
     else if (kind === 'walk') a.play('walk', { gait: p.gait });
     else a.play('idle', { variant: p.idle });
     if (p.mesh.visible) a.update(dt, { speed: sp });

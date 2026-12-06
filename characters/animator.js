@@ -96,7 +96,8 @@ export class CharacterAnimator {
     if (state === this.state && !par.restart) { Object.assign(this.par, par); return this; }
     this.state = state; this.par = { ...par }; this.time = 0; this.done = false; this.travel.set(0, 0, 0); this.fam = '';
     this.fadeDur = par.fade ?? FADE[state] ?? 0.22;
-    if (mocapClip(state)) this.setClip(null, this.fadeDur, state);
+    this.named = !FAMILIES[state] && !['idle', 'walk', 'run', 'exit'].includes(state) && !!mocapClip(state);   // a clip played by name
+    if (this.named) this.setClip(null, this.fadeDur, state);
     return this;
   }
   // start a clip with a cross-fade from the pose on screen: a named clip, or a take from a family
@@ -115,14 +116,17 @@ export class CharacterAnimator {
 
   update(dt, ctx = {}) {
     const r = this.rig, S = this.S, v = Math.abs(ctx.speed ?? this.par.speed ?? 0); this.time += dt;
-    if (!mocapClip(this.state)) { const fam = this.family(v); if (fam !== this.fam) this.setClip(fam, this.mo && this.time > 0 ? 0.3 : this.fadeDur); }
+    if (!this.named) { const fam = this.family(v); if (fam !== this.fam) this.setClip(fam, this.mo && this.time > 0 ? 0.3 : this.fadeDur); }
     const c = this.mo, F = this.F, drop = r.hipY - r.ankleY;
     if (!c) return this;
     let rate = this.par.rate ?? 1;
-    if (c.loop && c.speed > 0.05 && (ctx.speed !== undefined || this.par.speed !== undefined)) rate = clamp(v / (c.speed * drop), 0.25, 3);
+    this.stride = 1;
+    if (c.loop && c.speed > 0.05 && (ctx.speed !== undefined || this.par.speed !== undefined)) {
+      const ratio = Math.max(0.05, v / (c.speed * drop)); this.stride = clamp(Math.sqrt(ratio), 0.85, 1.3); rate = clamp(ratio / this.stride, 0.25, 3);   // part of a speed change goes into longer or shorter steps
+    }
     const before = this.mt; this.mt += dt * rate;
     // standing about: at the end of a cycle, now and then move on to another take of the family
-    if (c.loop && c.speed <= 0.05 && Math.floor(this.mt / c.duration) > Math.floor(before / c.duration) && familyClips(this.fam).length > 1 && Math.random() < 0.4) {
+    if (this.state === 'idle' && c.loop && Math.floor(this.mt / c.duration) > Math.floor(before / c.duration) && familyClips(this.fam).length > 1 && Math.random() < 0.4) {
       this.turn++; this.setClip(this.fam, 0.6); return this.update(0, ctx);
     }
     if (!c.loop && this.mt >= c.duration) this.done = true;
@@ -160,7 +164,7 @@ export class CharacterAnimator {
     if (!fk) {
       // legs: the ankles go where the clip puts them, scaled to this body's legs, then onto the ground
       const T2 = this._T2 || (this._T2 = [V(), V()]), H2 = this._H2 || (this._H2 = [V(), V()]), gy = this._gy || (this._gy = [0, 0]);
-      for (let i = 0; i < 2; i++) { const H = H2[i].copy(RL[i ? B.thighR : B.thighL]).applyQuaternion(hw).add(S.h); T2[i].set(p[3 + 6 * i], p[4 + 6 * i], p[5 + 6 * i]).multiplyScalar(L).add(H); }
+      for (let i = 0; i < 2; i++) { const H = H2[i].copy(RL[i ? B.thighR : B.thighL]).applyQuaternion(hw).add(S.h); T2[i].set(p[3 + 6 * i], p[4 + 6 * i], p[5 + 6 * i] * this.stride).multiplyScalar(L).add(H); }
       let gl = 0; gy[0] = gy[1] = 0;
       if (ctx.ground) { gy[0] = ctx.ground(T2[0].x, T2[0].z); gy[1] = ctx.ground(T2[1].x, T2[1].z); gl = Math.min(gy[0], gy[1]) * 0.65 + Math.max(gy[0], gy[1]) * 0.35; }
       this.gh += (gl - this.gh) * 0.3; S.h.y += this.gh;
