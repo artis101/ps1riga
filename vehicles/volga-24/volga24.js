@@ -257,6 +257,15 @@ function profileBody(B, outline, { hw, r, crown, capKey, capNy = 0, roundKeyFor 
   const s = [0];
   for (let i = 1; i <= n; i++) { const a = outline[i - 1], b = outline[i % n]; s.push(s[i - 1] + Math.hypot(b.z - a.z, b.y - a.y)); }
 
+  // a glass pane may span several outline edges (the convex rear window): map v
+  // over the whole run of same-key edges so it reads as ONE pane with one frame
+  const run = outline.map((p, i) => {
+    if (!p.key.startsWith('glass')) return null;
+    let a = i, b = i;
+    while (outline[(a - 1 + n) % n].key === p.key && a > 0) a--;
+    while (outline[(b + 1) % n].key === p.key && b < n - 1) b++;
+    return [s[a], s[b + 1]];
+  });
   for (let i = 0; i < n; i++) {
     const key = outline[i].key;
     if (key === 'none') continue;
@@ -268,7 +277,7 @@ function profileBody(B, outline, { hw, r, crown, capKey, capNy = 0, roundKeyFor 
         const row = [];
         for (let c = c0; c <= c1; c++) {
           const p = point(v, cols[c]);
-          const uv = glassy && k === key ? [(p.x / (W[v] - r) + 1) / 2, rr] : [p.x * 0.5, s[rr ? i + 1 : i] * 0.5];
+          const uv = glassy && k === key ? [(p.x / (W[v] - r) + 1) / 2, (s[rr ? i + 1 : i] - run[i][0]) / (run[i][1] - run[i][0])] : [p.x * 4, s[rr ? i + 1 : i] * 4];   // 16 px paint grain every 25 cm (fine, no blotches)
           row.push({ p, uv });
         }
         return row;
@@ -418,9 +427,9 @@ function sideTexture(paint, taxi, seed) {
   // ---- greenhouse (cabin side cap) ----
   const glass = x.createLinearGradient(0, Y(1.36), 0, Y(0.98));
   glass.addColorStop(0, css(GLASS_HI)); glass.addColorStop(0.45, css(GLASS_LO, 1.15)); glass.addColorStop(1, css(GLASS_LO));
-  const wb = 0.99, top = (z) => 1.305 + 0.025 * (z + 0.6) / 1.4;
+  const wb = 0.99, top = (z) => 1.348 + 0.012 * (z + 0.6) / 1.4;   // tall glass, thin roof (photos)
   const front = [[aLine(wb) + 0.07, wb], [aLine(top(-0.6)) + 0.06, top(-0.6)], [-0.02, top(-0.02)], [-0.02, wb]];
-  const rear = [[0.05, wb], [0.05, top(0.05)], [0.60, top(0.6)], [0.70, top(0.6) - 0.045], [0.81, wb]];
+  const rear = [[0.05, wb], [0.05, top(0.05)], [0.62, top(0.62)], [0.72, top(0.62) - 0.05], [0.83, wb]];
   // painted window surrounds first (the pillars between glass are body colour)
   poly(front, glass); poly(rear, glass);
   line([...front, front[0]], css(CHROME));
@@ -435,7 +444,7 @@ function sideTexture(paint, taxi, seed) {
   for (let y = vy0 + 0.02; y < vy1; y += 0.028) line([[v0 + 0.01, y], [cLine(y) - 0.11, y]], css(CHROME, 0.9));
   line([...vent, vent[0]], css(CHROME));
   // drip rail
-  line([[aLine(1.37) + 0.03, 1.37], [cLine(1.37) - 0.04, 1.37]], css(CHROME, 0.95));
+  line([[aLine(1.372) + 0.03, 1.372], [cLine(1.372) - 0.04, 1.372]], css(CHROME, 0.95));
   grain(cv, 0.025, seed);
   return tex(cv);
 }
@@ -596,7 +605,7 @@ export function createVolga24(opts = {}) {
     // vertical "fangs" 0.28 m either side of the centre line (factory drawing), rubber-faced
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const z = sz * 2.395, x = sx * 0.28;
-      box(B.get('chrome'), x - 0.03, 0.31, Math.min(z, z - sz * 0.075), x + 0.03, 0.555, Math.max(z, z - sz * 0.075));
+      box(B.get('chrome'), x - 0.03, sz < 0 ? 0.36 : 0.38, Math.min(z, z - sz * 0.075), x + 0.03, 0.555, Math.max(z, z - sz * 0.075));
       box(B.get('rubber'), x - 0.02, 0.42, sz < 0 ? z - 0.012 : z - 0.005, x + 0.02, 0.50, sz < 0 ? z + 0.005 : z + 0.012);
     }
   }
@@ -656,7 +665,7 @@ export function createVolga24(opts = {}) {
   // ---- small parts: mirror, exhaust (wipers are painted on the windshield) ----
   box(B.get('chrome'), -0.93, 0.98, -0.82, -0.82, 0.992, -0.79);       // mirror stalk (driver side), into the door
   box(B.get('chrome'), -0.99, 0.975, -0.84, -0.91, 1.06, -0.78);       // mirror head
-  latheZ(B.get('rubber'), [[0.03, -0.3], [0.03, 0], [0.0, 0.0]], 6, -0.42, 0.25, 2.30, 1);
+  latheZ(B.get('rubber'), [[0.025, -0.35], [0.025, 0], [0.0, 0.0]], 6, -0.42, 0.24, 2.20, 1);   // tailpipe ends under the bumper
 
   // ---- taxi extras ----
   if (taxi) {
