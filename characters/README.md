@@ -33,13 +33,25 @@ anim.update(dt, { speed: 1.4 });         // every frame; speed in m/s
 
 **Modules** (`outfit`): `top` leather, puffer, coat, longcoat, furcoat, sheepskin, track, sweater, denim, blazer, quilt, shirt, tee. `bottom` jeans, slacks, track, leggings, skirt, mini, longskirt. `shoes` shoes, trainers, boots, tallboots, valenki. `hair` none, buzz, short, balding, bob, long, ponytail, bun, perm. `hat` none, beanie, ushanka, furhat, flatcap, beret, headscarf. `bag` none, plastic, check, briefcase, handbag. Also `face` (0 to 15), `skin` (pale, ruddy, sallow, tan or RGB), `scarf` (RGB), `gloves` (RGB), `collarCol`. Every part takes `col: [r, g, b]` in display values; left out, a muted colour from `PALETTE` is picked from the seed.
 
-A character is one skinned mesh, one material and one draw call, 850 to 1,100 triangles, 19 bones. `userData` carries `rig` (bones, lengths), `spec` (the resolved options), `triangles`, `setOutfit`, `setBuild`, `rebuild`, `dispose`.
+A character is one skinned mesh, one material and one draw call, about 3,800 to 5,000 triangles up close (about 950 in the far level of detail), 19 bones. `userData` carries `rig` (bones, lengths), `spec` (the resolved options), `triangles`, `setOutfit`, `setBuild`, `rebuild`, `dispose`.
 
 ## How it is built
 
-The body is a stack of low-poly rings (8 sides on the torso, 6 on limbs) whose sizes come from the build numbers. Clothes are not layered over the body: a garment reshapes, recolours and re-textures the rings it covers and adds its own (collar, hem, coat skirt, cuffs, boot shaft). So no two surfaces ever lie in one plane, whatever the combination. Hair and hats are shells generated from the skull's own shape. Texture tiles are light detail multiplied by the vertex colour, so one jacket tile serves any colour; the texture's alpha is a tint mask (zips, buttons, stripes and eye whites stay as painted), not transparency.
+**One welded body (2026-12-06).** The body is described as tubes of low-poly rings (10 sides on the torso, 8 on the head and neck, 6 on limbs) whose sizes come from the build numbers, but the tubes are welded into a single surface instead of being pushed into each other:
 
-Depth rules: `node game/pipeline/check_coplanar.mjs characters` checks the default character and a line-up of all presets (the guard now discovers this folder). 1,200 random people were also scanned clean. No vertex snapping, no affine warp, no transparency.
+- The torso leaves an **armhole** on each side (shoulder seam on top, armpit below). The sleeve grows out of it, over the shoulder and down the arm, so there is no ball joint and the shoulder shades as one form.
+- With trousers the torso ends in a **pelvis ring** split front to back at the crotch; each leg grows from its half. Under a skirt or a long coat the legs are still their own tubes, hidden inside the garment.
+- The **head, jaw and neck** are one tube that ends at the neckline. A collar or scarf is part of the torso surface: it stands up from the shoulders, folds over its rim and runs down inside to the neck.
+- Cuffs, hems, boot tops and necklines are **creases in the same surface**: the cloth ends, a small dark underside follows, then whatever it covers. Nothing is layered, so no two surfaces ever lie in one plane.
+- **Skin weights blend over a length**: elbows and knees by a smooth curve along the limb, the shoulder across the armhole and two rings of the cap, the seat and crotch with the thighs, the neck between chest, neck and head.
+
+The whole welded surface then gets one round of interpolating subdivision (`MeshBuilder.subdivide`): old vertices stay put, each new edge point lies on a curve through its neighbours, creases stay sharp, and weights, colours and texture coordinates are interpolated. `setCharacterDetail(1)` (and the far level of detail) skips it. Texture, tile and colour live on face corners, so a change of cloth never splits the surface.
+
+Hair, hats, shoes, bags and the blob shadow are still separate closed pieces of the same mesh. Texture tiles are light detail multiplied by the vertex colour, so one jacket tile serves any colour; the texture's alpha is a tint mask (zips, buttons, stripes and eye whites stay as painted), not transparency.
+
+The rig is unchanged: the same 19 bones, names, parents and rest positions, so the animator and any retargeted motion keep working. Previews: `preview-one-piece.png`, `preview-one-piece-shoulders.png`, `preview-one-piece-poses.png` (the last figure shows the wireframe).
+
+Depth rules: `node game/pipeline/check_coplanar.mjs characters` checks the default character and a line-up of all presets. 600 random people were also scanned clean after the rebuild. No vertex snapping, no affine warp, no transparency.
 
 ## Animation: what was chosen and why
 
