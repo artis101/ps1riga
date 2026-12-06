@@ -132,7 +132,44 @@ class MeshBuilder {
   }
   // spec: { us, rings: [{ pts, w | wv(k, pt), col, tile, v, next: {col, tile, v, crease} }], capTop, capBot: true | { col, tile, flat, dy },
   //         mirror, center: [x, y, z] (faces are turned to look away from it; default the tube's centroid) }
+  // Detail pass (2026-12-06): every tube is refined before it is meshed. Each ring gets a vertex between every
+  // pair (a Catmull-Rom curve through the old ones, so an 8-sided torso becomes a rounder 16-sided one), and a ring
+  // is added between every two rings of one garment (never across a crease or a change of material). Weights,
+  // colours and texture coordinates are interpolated. MeshBuilder.detail = 1 gives the old 850 to 1,100 triangles.
+  refine(spec) {
+    const { us } = spec, n = us.length;
+    const closedR = (r) => Math.hypot(r.pts[0][0] - r.pts[n - 1][0], r.pts[0][1] - r.pts[n - 1][1], r.pts[0][2] - r.pts[n - 1][2]) < 1e-6;
+    const mixW = (a, b) => { const m = new Map(); for (const [i, w] of a) m.set(i, (m.get(i) || 0) + w * 0.5); for (const [i, w] of b) m.set(i, (m.get(i) || 0) + w * 0.5); return [...m.entries()].sort((p, q) => q[1] - p[1]).slice(0, 4); };
+    const norm = (w) => { const s = w.reduce((t, e) => t + e[1], 0) || 1; return w.slice(0, 4).map((e) => [e[0], e[1] / s]); };
+    const mid = (p0, p1, p2, p3, k) => [0, 1, 2].map((i) => { const lin = (p1[i] + p2[i]) / 2, cr = (-p0[i] + 9 * p1[i] + 9 * p2[i] - p3[i]) / 16; return lin + (cr - lin) * k; });
+    // around
+    const us2 = []; for (let k = 0; k < n; k++) { us2.push(us[k]); if (k < n - 1) us2.push((us[k] + us[k + 1]) / 2); }
+    let rings = spec.rings.map((r) => {
+      const cl = closedR(r), W = r.pts.map((pt, k) => norm(r.wv ? r.wv(k, pt) : r.w)), at = (k) => (cl ? r.pts[((k % (n - 1)) + (n - 1)) % (n - 1)] : r.pts[Math.min(n - 1, Math.max(0, k))]);
+      const pts = [], ws = [];
+      for (let k = 0; k < n; k++) { pts.push(r.pts[k]); ws.push(W[k]); if (k < n - 1) { pts.push(mid(at(k - 1), at(k), at(k + 1), at(k + 2), 1)); ws.push(mixW(W[k], W[k + 1])); } }
+      const capW = r.wv ? (pt) => r.wv(-1, pt) : () => r.w;
+      return { ...r, pts, ws, wv: (k, pt) => (k < 0 ? capW(pt) : ws[k]), w: undefined };
+    });
+    // along
+    const out = [];
+    for (let i = 0; i < rings.length; i++) {
+      const A = rings[i]; out.push(A);
+      if (i === rings.length - 1) break;
+      const C = rings[i + 1], a = { ...A, ...(A.next || {}) };                       // the faces below A use A's "next" look
+      const tA = TILE[a.tile] ?? a.tile, tC = TILE[C.tile] ?? C.tile;
+      let gap = 0; for (let k = 0; k < A.pts.length; k++) gap = Math.max(gap, Math.hypot(A.pts[k][0] - C.pts[k][0], A.pts[k][1] - C.pts[k][1], A.pts[k][2] - C.pts[k][2]));
+      if (tA !== tC || gap < 0.012) continue;                                         // a seam between two materials, or a crease: keep it sharp
+      const P0 = i > 0 && !A.next ? rings[i - 1] : null, P3 = i + 2 < rings.length && !C.next ? rings[i + 2] : null;
+      const pts = A.pts.map((p, k) => { const q = C.pts[k], p0 = P0 ? P0.pts[k] : [0, 1, 2].map((j) => 2 * p[j] - q[j]), p3 = P3 ? P3.pts[k] : [0, 1, 2].map((j) => 2 * q[j] - p[j]); return mid(p0, p, q, p3, 0.7); });
+      const ws = A.ws.map((w, k) => mixW(w, C.ws[k]));
+      const capW = A.wv;
+      out.push({ pts, ws, wv: (k, pt) => (k < 0 ? capW(k, pt) : ws[k]), col: [0, 1, 2].map((j) => (a.col[j] + C.col[j]) / 2), tile: a.tile, v: (a.v + C.v) / 2 });
+    }
+    return { ...spec, us: us2, rings: out };
+  }
   tube(spec) {
+    if (MeshBuilder.detail > 1) spec = this.refine(spec);
     const id = this.tubeId++, { us, rings } = spec, n = us.length, first = this.ix.length;
     const closed = (r) => Math.hypot(r.pts[0][0] - r.pts[n - 1][0], r.pts[0][1] - r.pts[n - 1][1], r.pts[0][2] - r.pts[n - 1][2]) < 1e-6;
     const row = (r, ri, m, tag) => r.pts.map((pt, k) => {
@@ -179,6 +216,9 @@ class MeshBuilder {
     return g;
   }
 }
+
+MeshBuilder.detail = 2;
+export function setCharacterDetail(d) { MeshBuilder.detail = d; }
 
 // ---------------------------------------------------------------- resolve options
 const pick = (R, a) => a[Math.floor(R() * a.length)];

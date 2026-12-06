@@ -23,9 +23,16 @@ const tick = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 // ---------------------------------------------------------------- game-level tuning (not art-direction tokens)
 const FOG_NEAR = 18, FOG_FAR = 230;   // Artis chose 230 m over STYLE's 170 m for the city (2026-12-05).
-const LINES = Number(Q.get('lines')) || 240;
+// Frame: full screen resolution with anti-aliasing (Artis, 2026-12-06: no arbitrary limits). ?lines=240 or the P key
+// gives the 240-line PS1 frame with its 15-bit dither back; ?lines=N forces any height; ?mood=day is the pale afternoon.
+const LINES = Number(Q.get('lines')) || 0;
+const MAX_LINES = 1440, MIN_LINES = 540;
+if (Q.get('mood')) CV.setMood(Q.get('mood'));
 const EYE = 1.62, WALK = 3.2, RUN = 7.5, RADIUS = 0.32;
 const NEAR = 0.2;                      // near plane on foot; it moves out with altitude in fly mode (README: Depth rules)
+
+// Lantern posts on Town Hall Square (GUESS: generated positions, like every lamp in the game).
+const SQUARE_LAMPS = [[-119, 127], [-97, 126], [-88, 146], [-93, 166], [-113, 171], [-128, 152], [-105, 147]];
 
 // ---------------------------------------------------------------- landmarks (postcards to collect)
 const SIGHTS = [
@@ -48,14 +55,18 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(62, 4 / 3, NEAR, FOG_FAR + 25);
   CV.U.uFogNear.value = FOG_NEAR; CV.U.uFogFar.value = FOG_FAR;
   const post = CV.colvillePost(renderer);
+  const view = { ps1: LINES > 0 && LINES <= 300, scale: 1 };   // scale: dynamic resolution, lowered if the frame rate cannot hold
   const resize = () => {
-    const a = innerWidth / innerHeight, h = LINES, w = Math.round(h * a);
-    post.setSize(w, h); camera.aspect = a; camera.updateProjectionMatrix();
+    const a = innerWidth / innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+    const full = Math.min(MAX_LINES, Math.round(innerHeight * dpr));
+    const h = view.ps1 ? (LINES > 0 && LINES <= 300 ? LINES : 240) : LINES || Math.max(Math.min(MIN_LINES, full), Math.round(full * view.scale)), w = Math.round(h * a);
+    post.setSize(w, h, { ps1: view.ps1, dab: h / innerHeight }); camera.aspect = a; camera.updateProjectionMatrix();
+    canvas.style.imageRendering = view.ps1 ? 'pixelated' : 'auto';
   };
   addEventListener('resize', resize); resize();
 
   status('Painting textures…'); await tick();
-  CV.buildTextures(); paintCityTextures();
+  { const t = performance.now(); CV.buildTextures(); paintCityTextures(); console.log('perf textures', Math.round(performance.now() - t) + ' ms'); }
   setPS1Resolution(1e7, 1e7);   // Blackheads ships optional vertex snapping; the project turned snapping off
   addSceneLights(scene);
 
@@ -63,7 +74,7 @@ async function main() {
   const D = await (await fetch(DATA)).json();
   status(`Building ${Math.round(D.buildings.length / 100) * 100} houses…`.replace(/(\d)(\d{3}) /, '$1,$2 ')); await tick();
   const t0 = performance.now();
-  const city = buildCity(D);
+  const city = buildCity(D, { lampPosts: SQUARE_LAMPS });
   scene.add(city.group);
   const ringGround = farGround(city.bounds); scene.add(ringGround);
   console.log('city', city.stats, Math.round(performance.now() - t0) + ' ms');
@@ -110,7 +121,7 @@ async function main() {
   addEventListener('keydown', (e) => {
     keys[e.code] = true;
     if (e.code === 'KeyG') { P.fly = !P.fly; if (!P.fly) P.y = EYE; else P.y = Math.max(P.y, 40); }   // F gets in and out of cars (sandbox.js)
-    if (e.code === 'KeyP') post.uniforms.uDither.value = post.uniforms.uGrade.value = post.uniforms.uGrade.value ? 0 : 1;
+    if (e.code === 'KeyP') { view.ps1 = !view.ps1; resize(); }   // the 240-line PS1 frame, for comparison
     if (e.code === 'Backquote') $('fps').hidden = !$('fps').hidden;
   });
   addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -142,7 +153,7 @@ async function main() {
   // the open-world layer: the player on foot and in cars, collisions, pedestrians, cars left about (sandbox.js)
   const sandbox = createSandbox({ scene, camera, city, D, P, keys, touch, traffic, trams, toast, mapOpen: () => map.open, standing: squareLife.spots || [] });
   $('load').remove(); $('help').hidden = false;
-  if (!Q.get('x')) toast('<b>RĀTSLAUKUMS</b><br>Town Hall Square, a still December afternoon');
+  if (!Q.get('x')) toast('<b>RĀTSLAUKUMS</b><br>Town Hall Square, a still December ' + (CV.STYLE.mood === 'day' ? 'afternoon' : 'dusk'));
 
   // ---------------------------------------------------------------- loop
   let last = performance.now(), time = 0, fpsAcc = 0, fpsN = 0;
@@ -186,11 +197,17 @@ async function main() {
     renderer.info.reset(); post.render(scene, camera, skyScene);
     map.update();
     fpsAcc += dt; fpsN++;
-    if (fpsAcc > 0.5) { const info = renderer.info.render; $('fps').textContent = `${Math.round(fpsN / fpsAcc)} fps · ${info.calls} draws · ${Math.round(info.triangles / 1000)}k tris · ${P.x.toFixed(0)},${P.z.toFixed(0)}`; fpsAcc = 0; fpsN = 0; }
+    if (fpsAcc > 0.5 && !view.ps1 && !LINES && time > 4) {   // hold the frame rate: step the resolution down (and slowly back up)
+      const fps = fpsN / fpsAcc;
+      if (fps < 38 && view.scale > 0.5) { view.scale = Math.max(0.5, view.scale - 0.125); resize(); }
+      else if (fps > 57 && view.scale < 1 && (view.calm = (view.calm || 0) + 1) > 8) { view.calm = 0; view.scale = Math.min(1, view.scale + 0.125); resize(); }
+      else if (fps <= 57) view.calm = 0;
+    }
+    if (fpsAcc > 0.5) { const info = renderer.info.render; $('fps').textContent = `${Math.round(fpsN / fpsAcc)} fps · ${info.calls} draws · ${Math.round(info.triangles / 1000)}k tris · ${P.x.toFixed(0)},${P.z.toFixed(0)} · ${renderer.domElement.height} lines`; fpsAcc = 0; fpsN = 0; }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
-  window.__riga = { map, scene, skyScene, camera, renderer, post, city, P, trams, traffic, parked, landmarks, sandbox, keys };
+  window.__riga = { THREE, CV, view, map, scene, skyScene, camera, renderer, post, city, P, trams, traffic, parked, landmarks, sandbox, keys };
   if (Q.get('zcheck')) import('./zcheck.js').then((Z) => { const r = Z.checkCoplanar(scene); console.log('zcheck', r.total ? 'FAIL' : 'ok', r); window.__riga.zcheck = r; });   // coplanarity guard, also run by pipeline/check_coplanar.mjs
 }
 

@@ -1,4 +1,6 @@
-# Art direction: Alex Colville inspired, on PS1 hardware rules
+# Art direction: Alex Colville inspired, PS1-era CD cover detail
+
+**Update 2026-12-06 (Artis).** The target is now Colville's "Soldier and Girl at Station": dusk, lamps lit with soft halos, olive and ochre air, fine stippled surfaces, at the detail of a PS1-era CD cover rather than of the console. What changed against the rules below: the default mood is `dusk` (`MOODS` in `colville-ps1.js`; `setMood('day')` gives the pale afternoon tokens in the table back), textures are painted at `STYLE.texScale` (4) times the old size and filtered smoothly, the frame is full resolution with anti-aliasing, and the 15-bit dither gives way to a fine stipple. Lamps and lit windows now carry the scene. Still true: stillness, matte tempera surfaces, shadows never black, no vertex jitter, no affine warp, no z-fighting. `texScale: 1` and the post pass's PS1 mode restore the chunky look. The game's side of this is described in `game/README.md` ("The look").
 
 Project-wide look for "Rīga 1994". Reference frames: `reference-street.png`, `reference-square.png`.
 Working scene that uses all of it: `/mnt/project-files/riga-street/` (three.js r128, classic scripts).

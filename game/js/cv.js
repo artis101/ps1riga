@@ -24,16 +24,40 @@ const V={
 // artificial light is almost absent in daytime (LIGHT_SCALE keeps a trace of it).
 const LIGHTS=[];           // {p:[x,y,z], c:[r,g,b], r:radius}
 const OCC=[];              // shadow casters: [x0,y0,z0,x1,y1,z1]
-const STYLE={
-  ambient:[0.60,0.63,0.68],            // cool, even skylight
-  sunDir:V.norm([-0.45,0.50,0.74]),    // direction towards the sun (low winter afternoon)
-  sunCol:[0.62,0.56,0.44],             // pale straw
-  bounce:[0.10,0.09,0.07],             // warm fill from the ground on downward/vertical faces
-  lightScale:0.16,                     // how much lamps / shop windows count in daylight
-  fog:[0.76,0.77,0.74],fogNear:10,fogFar:170,
-  emissive:0.62,halo:0.22,
-  jitter:0,affine:0,splitSun:true                    // PS1 vertex snapping / affine warp: off project-wide (Artis, 2026-12-05). Keep the low-res, dither and chunky textures.
+// Two moods share every other rule. 'dusk' is the project look since 2026-12-06 (Artis: close to Colville's
+// "Soldier and Girl at Station": lamps lit, olive and ochre air, soft light). 'day' is the earlier pale afternoon.
+const MOODS={
+  dusk:{
+    ambient:[0.50,0.51,0.50],            // the last even light of the sky
+    sunDir:V.norm([-0.45,0.36,0.74]),    // the sun is nearly down: long soft shadows, warm upper walls
+    sunCol:[0.44,0.36,0.22],
+    bounce:[0.08,0.07,0.05],
+    lightScale:0.85,                     // lamps and shop windows now carry the scene
+    fog:[0.46,0.48,0.44],fogNear:10,fogFar:170,
+    emissive:1.0,halo:1.0,
+    skyHorizon:[0.50,0.52,0.47],skyZenith:[0.24,0.27,0.27],skyGlow:[0.22,0.17,0.06],
+    lamp:[1.0,0.84,0.50],lampPool:1.0,   // colour and strength of the warm pools under street lamps
+    shadowSoft:5.0,                      // penumbra: smaller = softer
+    ao:0.34,                             // soft darkening where ground meets walls and at the foot of walls
+    // final grade (display values): black point, white point, shadow tint, light tint, saturation.
+    // Sampled from the painting: every tone sits between a warm brown-black and a straw-cream; the sky stays a cooler slate.
+    gradeBlack:[0.10,0.092,0.072],gradeWhite:[0.975,0.945,0.81],gradeShadow:[0.98,1.0,0.95],gradeLight:[1.045,1.0,0.90],gradeSat:0.68
+  },
+  day:{
+    ambient:[0.60,0.63,0.68],sunDir:V.norm([-0.45,0.50,0.74]),sunCol:[0.62,0.56,0.44],bounce:[0.10,0.09,0.07],
+    lightScale:0.16,fog:[0.76,0.77,0.74],fogNear:10,fogFar:170,emissive:0.62,halo:0.22,
+    skyHorizon:[0.86,0.85,0.80],skyZenith:[0.40,0.54,0.68],skyGlow:[0.16,0.13,0.05],
+    lamp:[1.0,0.80,0.46],lampPool:0.10,shadowSoft:14.0,ao:0.22,
+    gradeBlack:[0.115,0.125,0.12],gradeWhite:[0.965,0.945,0.875],gradeShadow:[0.93,0.99,1.04],gradeLight:[1.03,1.0,0.94],gradeSat:0.62
+  }
 };
+const STYLE=Object.assign({
+  jitter:0,affine:0,splitSun:true,                   // PS1 vertex snapping / affine warp: off project-wide (Artis, 2026-12-05).
+  // Detail (Artis, 2026-12-06: "PS1 era CD cover level of graphics", no arbitrary limits): textures are painted at
+  // texScale x the old 64 px tiles and filtered smoothly, the frame is drawn at full screen resolution with
+  // anti-aliasing, and the 15-bit dither gives way to a fine tempera stipple. texScale 1 restores the chunky texels.
+  texScale:4,anisotropy:8,mood:'dusk'
+},MOODS.dusk);
 function inShadow(p,n){
   const d=STYLE.sunDir,ox=p[0]+n[0]*0.12+d[0]*0.05,oy=p[1]+n[1]*0.12+d[1]*0.05,oz=p[2]+n[2]*0.12+d[2]*0.05;
   for(let i=0;i<OCC.length;i++){const b=OCC[i];
@@ -120,6 +144,14 @@ class Geo{
       }
     }
   }
+  // ellipsoid in local space through transform T, smooth normals: c = centre, r = radii
+  ball(T,c,r,tint,segs,rings){
+    segs=segs||10;rings=rings||6;const base=this.p.length/3;
+    for(let j=0;j<=rings;j++){const ph=j/rings*Math.PI,sy=Math.cos(ph),sr=Math.sin(ph);
+      for(let i=0;i<=segs;i++){const th=i/segs*6.2832,nx=Math.cos(th)*sr,nz=Math.sin(th)*sr;
+        this.v(T.p([c[0]+nx*r[0],c[1]+sy*r[1],c[2]+nz*r[2]]),i/segs,j/rings,T.n(V.norm([nx/r[0],sy/r[1],nz/r[2]])),tint)}}
+    for(let j=0;j<rings;j++)for(let i=0;i<segs;i++){const k=base+j*(segs+1)+i;this.i.push(k,k+1,k+segs+2,k,k+segs+2,k+segs+1)}
+  }
   build(local){
     const N=this.p.length/3,light=new Float32Array(N*3);
     for(let i=0;i<N;i++){
@@ -149,10 +181,18 @@ const U={
   uFogColor:{value:FOG_COL},uFogNear:{value:STYLE.fogNear},uFogFar:{value:STYLE.fogFar},uEmis:{value:STYLE.emissive},uHalo:{value:STYLE.halo},uTime:{value:0},
   uDynPos:{value:[new THREE.Vector4(0,-99,0,1),new THREE.Vector4(0,-99,0,1),new THREE.Vector4(0,-99,0,1),new THREE.Vector4(0,-99,0,1)]},
   uDynCol:{value:[new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()]},
-  uCam:{value:new THREE.Vector3()},uPScale:{value:200}
+  uCam:{value:new THREE.Vector3()},uPScale:{value:200},uPx:{value:1},
+  uLampCol:{value:new THREE.Vector3(STYLE.lamp[0]*STYLE.lampPool,STYLE.lamp[1]*STYLE.lampPool,STYLE.lamp[2]*STYLE.lampPool)},uSoft:{value:STYLE.shadowSoft},uAO:{value:STYLE.ao}
 };
+// switch mood before anything is built (baked vertex light, sky and lamp strength all read STYLE)
+function setMood(name){
+  const M=MOODS[name];if(!M)return;Object.assign(STYLE,M);STYLE.mood=name;
+  FOG_COL.setRGB(STYLE.fog[0],STYLE.fog[1],STYLE.fog[2]);U.uEmis.value=STYLE.emissive;U.uHalo.value=STYLE.halo;U.uSoft.value=STYLE.shadowSoft;U.uAO.value=STYLE.ao;
+  U.uLampCol.value.set(STYLE.lamp[0]*STYLE.lampPool,STYLE.lamp[1]*STYLE.lampPool,STYLE.lamp[2]*STYLE.lampPool);
+  if(U.uSunDir){U.uSunDir.value.set(STYLE.sunDir[0],STYLE.sunDir[1],STYLE.sunDir[2]);U.uSunCol.value.set(STYLE.sunCol[0],STYLE.sunCol[1],STYLE.sunCol[2])}
+}
 {const z=new THREE.DataTexture(new Uint8Array(1),1,1,THREE.RedFormat);z.needsUpdate=true;
- Object.assign(U,{uHMap:{value:z},uHB:{value:new THREE.Vector4(0,0,1,1)},uHS:{value:new THREE.Vector2(0.5*255,0)},
+ Object.assign(U,{uHMap:{value:z},uLMap:{value:z},uHB:{value:new THREE.Vector4(0,0,1,1)},uHS:{value:new THREE.Vector2(0.5*255,0)},
   uSunDir:{value:new THREE.Vector3(STYLE.sunDir[0],STYLE.sunDir[1],STYLE.sunDir[2])},uSunCol:{value:new THREE.Vector3(STYLE.sunCol[0],STYLE.sunCol[1],STYLE.sunCol[2])}});}
 const SNAP=`
 vec4 ps1snap(vec4 p){
@@ -182,43 +222,73 @@ void main(){
   vFog=clamp((length(mv.xyz)-uFogNear)/(uFogFar-uFogNear),0.0,1.0)*uFogMul;
 }`;
 const CV_SHADOW_GLSL=`
-uniform sampler2D uHMap;uniform vec4 uHB;uniform vec2 uHS;uniform vec3 uSunDir;uniform vec3 uSunCol;
-// sun visibility: march towards the sun through the city height map (1 = lit, 0 = in a building's shadow)
+uniform sampler2D uHMap;uniform sampler2D uLMap;uniform vec4 uHB;uniform vec2 uHS;uniform vec3 uSunDir;uniform vec3 uSunCol;uniform vec3 uLampCol;uniform float uSoft;uniform float uAO;
+// sun visibility: march towards the sun through the city height map (1 = lit, 0 = in a building's shadow).
+// The height map is read with linear filtering and the result is the narrowest miss along the ray, so shadow
+// edges are smooth lines with a penumbra that widens with distance from the caster.
 float cvShadow(vec3 p,vec3 n){
-  vec3 o=p+n*0.45+uSunDir*0.25;
-  float t=0.0,dt=0.3;
-  for(int i=0;i<72;i++){
+  vec3 o=p+n*0.95+uSunDir*0.3;
+  float t=0.0,dt=0.4,res=1.0;
+  for(int i=0;i<52;i++){
     vec3 q=o+uSunDir*t;
-    if(q.y>uHS.y)return 1.0;
+    if(q.y>uHS.y)break;
     vec2 u=(q.xz-uHB.xy)*uHB.zw;
-    if(u.x<0.0||u.y<0.0||u.x>1.0||u.y>1.0)return 1.0;
-    if(texture2D(uHMap,u).r*uHS.x>q.y)return 0.0;
-    t+=dt;dt*=1.045;
+    if(u.x<0.0||u.y<0.0||u.x>1.0||u.y>1.0)break;
+    float d=q.y-texture2D(uHMap,u).r*uHS.x;
+    if(d<-0.4)return 0.0;
+    res=min(res,(d+0.4)*uSoft/(t+1.5));
+    t+=dt;dt*=1.065;
   }
-  return 1.0;
+  return clamp(res,0.0,1.0);
+}
+// street lamps: one map of warm pools over the whole city (drawn once from the lamp positions), fading with height
+vec3 cvLamp(vec3 p,vec3 n){
+  vec2 u=(p.xz-uHB.xy)*uHB.zw;
+  float l=texture2D(uLMap,u).r;
+  float hf=1.0-smoothstep(2.5,10.0,p.y);
+  float nf=n.y>0.5?1.0:(n.y<-0.3?0.2:0.62);
+  return uLampCol*(l*l*hf*nf);
+}
+// ambient occlusion from the same height map: the ground darkens softly towards walls, walls darken towards their foot
+float cvAO(vec3 p,vec3 n){
+  if(n.y>0.5){
+    float o=0.0;
+    for(int i=0;i<6;i++){
+      float a=float(i)*1.0472+p.x*0.0;vec2 d=vec2(cos(a),sin(a));
+      vec2 u1=(p.xz+d*1.3-uHB.xy)*uHB.zw,u2=(p.xz+d*3.2-uHB.xy)*uHB.zw;
+      o+=clamp((texture2D(uHMap,u1).r*uHS.x-p.y)*0.5,0.0,1.0)*0.62+clamp((texture2D(uHMap,u2).r*uHS.x-p.y)*0.22,0.0,1.0)*0.38;
+    }
+    return 1.0-uAO*min(1.0,o/3.4);
+  }
+  if(n.y>-0.3)return 1.0-uAO*0.75*exp(-max(p.y,0.0)/1.4);
+  return 1.0-uAO*0.6;
 }`;
 const FS=`
 uniform sampler2D map;uniform float uMode;uniform vec3 uFogColor;uniform float uEmis;uniform float uEmTint;uniform float uSunMul;
 varying vec3 vLight;varying vec3 vTint;varying vec3 vUvw;varying float vFog;varying vec3 vW;varying vec3 vN;
 ${CV_SHADOW_GLSL}
-vec3 sunLight(){
-  if(uSunMul<0.5)return vec3(0.0);
-  vec3 n=normalize(vN);float d=dot(n,uSunDir);
-  if(d<=0.0)return vec3(0.0);
-  return uSunCol*d*cvShadow(vW,n);
+vec3 sceneLight(){
+  if(uSunMul<0.5)return vLight;
+  vec3 n=normalize(vN);
+  float d=dot(n,uSunDir);
+  vec3 l=vLight*cvAO(vW,n)+cvLamp(vW,n);
+  if(d>0.0)l+=uSunCol*d*cvShadow(vW,n);
+  return l;
 }
 void main(){
   vec2 uv=vUvw.xy/vUvw.z;
   vec4 t=texture2D(map,uv);
   vec3 c=t.rgb;
   if(uMode<0.5){
-    if(t.a>0.75)c*=vTint*(vLight+sunLight());
-    else if(t.a>0.25)c*=vLight+sunLight();
-    else{c*=mix(vec3(1.0),vTint,uEmTint)*uEmis;c=mix(c,uFogColor,vFog*0.8);gl_FragColor=vec4(c,1.0);return;}
-    c=mix(c,uFogColor,vFog);
+    // alpha is the material mask (1 tinted and lit, 0.5 lit, 0 self-lit); read as weights so filtered edges and far mips stay right
+    float e=clamp(1.0-t.a*2.2,0.0,1.0),tw=clamp(t.a*4.0-2.5,0.0,1.0);
+    vec3 lit=c*mix(vec3(1.0),vTint,tw)*sceneLight();
+    lit=mix(lit,uFogColor,vFog);
+    vec3 em=c*mix(vec3(1.0),vTint,uEmTint)*uEmis;em=mix(em,uFogColor,vFog*0.8);
+    c=mix(lit,em,e);
   }else if(uMode<1.5){
-    if(t.a<0.5)discard;
-    c*=vTint*(vLight+sunLight());c=mix(c,uFogColor,vFog);
+    if(t.a<0.42)discard;
+    c*=vTint*sceneLight();c=mix(c,uFogColor,vFog);
   }else{
     c*=vTint*(1.0-vFog);
   }
@@ -230,14 +300,14 @@ function MAT(name){
   if(_mats[name])return _mats[name];
   const T=TEX[name];if(!T)throw new Error('no texture '+name);
   const m=new THREE.ShaderMaterial({vertexShader:VS,fragmentShader:FS,side:THREE.DoubleSide,
-    uniforms:{map:{value:T.tex},uMode:{value:T.mode},uEmis:U.uEmis,uEmTint:{value:T.emTint===undefined?0.3:T.emTint},uFogMul:{value:T.noFog?0:1},uRes:U.uRes,uJitter:U.uJitter,uAffine:U.uAffine,uFogColor:U.uFogColor,uFogNear:U.uFogNear,uFogFar:U.uFogFar,uDynPos:T.noFog?{value:[new THREE.Vector4(0,-999,0,1),new THREE.Vector4(0,-999,0,1),new THREE.Vector4(0,-999,0,1),new THREE.Vector4(0,-999,0,1)]}:U.uDynPos,uDynCol:U.uDynCol,uHMap:U.uHMap,uHB:U.uHB,uHS:U.uHS,uSunDir:U.uSunDir,uSunCol:U.uSunCol,uSunMul:{value:T.noFog?0:1}}});
+    uniforms:{map:{value:T.tex},uMode:{value:T.mode},uEmis:U.uEmis,uEmTint:{value:T.emTint===undefined?0.3:T.emTint},uFogMul:{value:T.noFog?0:1},uRes:U.uRes,uJitter:U.uJitter,uAffine:U.uAffine,uFogColor:U.uFogColor,uFogNear:U.uFogNear,uFogFar:U.uFogFar,uDynPos:T.noFog?{value:[new THREE.Vector4(0,-999,0,1),new THREE.Vector4(0,-999,0,1),new THREE.Vector4(0,-999,0,1),new THREE.Vector4(0,-999,0,1)]}:U.uDynPos,uDynCol:U.uDynCol,uHMap:U.uHMap,uLMap:U.uLMap,uHB:U.uHB,uHS:U.uHS,uSunDir:U.uSunDir,uSunCol:U.uSunCol,uLampCol:U.uLampCol,uSoft:U.uSoft,uAO:U.uAO,uSunMul:{value:T.noFog?0:1}}});
   if(T.mode===2){m.blending=THREE.AdditiveBlending;m.depthWrite=false;m.transparent=true}
   return _mats[name]=m;
 }
 
 // glow halos / stars: additive points with a procedural falloff
 const HALO_VS=`
-uniform vec2 uRes;uniform float uJitter;uniform float uFogNear;uniform float uFogFar;uniform float uTime;uniform float uPScale;uniform float uHalo;
+uniform vec2 uRes;uniform float uJitter;uniform float uFogNear;uniform float uFogFar;uniform float uTime;uniform float uPScale;uniform float uHalo;uniform float uPx;
 attribute vec3 aCol;attribute float aSize;attribute float aTw;
 varying vec3 vCol;varying float vSolid;
 ${SNAP}
@@ -246,7 +316,7 @@ void main(){
   gl_Position=ps1snap(projectionMatrix*mv);
   float d=length(mv.xyz);
   float s=aSize>0.0?aSize*uPScale/d:-aSize;
-  gl_PointSize=clamp(s,1.0,90.0);
+  gl_PointSize=clamp(s,1.0,90.0*uPx);
   vSolid=s<2.5?1.0:0.0;
   float f=aSize>0.0?clamp((d-uFogNear)/(uFogFar-uFogNear),0.0,1.0):0.0;
   float tw=1.0+aTw*sin(uTime*(2.0+aTw*5.0)+position.x*12.9+position.y*7.1+position.z*3.3);
@@ -255,7 +325,7 @@ void main(){
 const HALO_FS=`
 precision mediump float;varying vec3 vCol;varying float vSolid;
 void main(){
-  float r=length(gl_PointCoord-0.5)*2.0;float a=max(0.0,1.0-r);a=a*a*(1.0+2.0*a*a);
+  float r=length(gl_PointCoord-0.5)*2.0;float a=max(0.0,1.0-r);a=a*a*(0.55+2.6*a*a*a*a);
   a=mix(a,1.0,vSolid);
   gl_FragColor=vec4(vCol*a,1.0);
 }`;
@@ -269,7 +339,7 @@ class Halos{
     g.setAttribute('aSize',new THREE.BufferAttribute(new Float32Array(this.s),1));
     g.setAttribute('aTw',new THREE.BufferAttribute(new Float32Array(this.t),1));
     const m=new THREE.ShaderMaterial({vertexShader:HALO_VS,fragmentShader:HALO_FS,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,
-      uniforms:{uRes:U.uRes,uJitter:U.uJitter,uFogNear:U.uFogNear,uFogFar:U.uFogFar,uTime:U.uTime,uPScale:U.uPScale,uHalo:U.uHalo}});
+      uniforms:{uRes:U.uRes,uJitter:U.uJitter,uFogNear:U.uFogNear,uFogFar:U.uFogFar,uTime:U.uTime,uPScale:U.uPScale,uHalo:U.uHalo,uPx:U.uPx}});
     const pts=new THREE.Points(g,m);pts.frustumCulled=false;pts.renderOrder=10;return pts;
   }
 }
@@ -280,14 +350,14 @@ function makeSnow(count){
   for(let i=0;i<count;i++){p[i*3]=rr(0,30);p[i*3+1]=rr(0,30);p[i*3+2]=rr(0,30);a[i*2]=rr(0,6.28);a[i*2+1]=rr(0,1)}
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(p,3));g.setAttribute('aR',new THREE.BufferAttribute(a,2));
-  const m=new THREE.ShaderMaterial({uniforms:{uTime:U.uTime,uCam:U.uCam,uRes:U.uRes,uJitter:U.uJitter},depthWrite:false,
-    vertexShader:`uniform float uTime;uniform vec3 uCam;uniform vec2 uRes;uniform float uJitter;attribute vec2 aR;varying float vA;
+  const m=new THREE.ShaderMaterial({uniforms:{uTime:U.uTime,uCam:U.uCam,uRes:U.uRes,uJitter:U.uJitter,uPScale:U.uPScale,uPx:U.uPx},depthWrite:false,transparent:true,
+    vertexShader:`uniform float uTime;uniform vec3 uCam;uniform vec2 uRes;uniform float uJitter;uniform float uPScale;uniform float uPx;attribute vec2 aR;varying float vA;
     ${SNAP}
     void main(){vec3 p=position;p.y-=uTime*(1.1+aR.y*1.3);p.x+=sin(uTime*0.6+aR.x)*0.5;p.z+=cos(uTime*0.45+aR.x*1.7)*0.5;
       p=mod(p-uCam+15.0,30.0)-15.0+uCam;
       vec4 mv=viewMatrix*vec4(p,1.0);gl_Position=ps1snap(projectionMatrix*mv);
-      float d=length(mv.xyz);gl_PointSize=d<7.0?2.0:1.0;vA=1.0-smoothstep(9.0,15.0,d)*0.6;}`,
-    fragmentShader:`precision mediump float;varying float vA;void main(){gl_FragColor=vec4(mix(vec3(0.80,0.81,0.80),vec3(0.97,0.97,0.95),vA),1.0);}`});
+      float d=length(mv.xyz);gl_PointSize=uPx<1.5?(d<7.0?2.0:1.0):clamp(0.035*uPScale/d,1.5,9.0);vA=1.0-smoothstep(9.0,15.0,d)*0.6;}`,
+    fragmentShader:`precision highp float;uniform float uPx;varying float vA;void main(){float r=length(gl_PointCoord-0.5)*2.0;float a=uPx<1.5?1.0:smoothstep(1.0,0.35,r)*0.85;gl_FragColor=vec4(mix(vec3(0.80,0.81,0.80),vec3(0.97,0.97,0.95),vA),a);}`});
   const pts=new THREE.Points(g,m);pts.frustumCulled=false;pts.renderOrder=8;return pts;
 }
 
@@ -302,28 +372,37 @@ function makeLines(arr,col){
   const l=new THREE.LineSegments(g,m);l.frustumCulled=false;return l;
 }
 
-// final pass: the Colville grade (matte, desaturated, tempera-like) + stipple, then 15-bit colour with ordered dither
+// final pass: the Colville grade (matte, desaturated, tempera-like) + stipple.
+// uDither 0 (default): full resolution, a fine two-scale stipple like tempera dabs on a gessoed panel.
+// uDither 1: the PS1 frame (15-bit colour with a 4x4 ordered dither), for ?lines=240.
 const POST_FS=`
-precision mediump float;uniform sampler2D tD;uniform vec2 uRes;uniform float uDither;uniform float uGrade;varying vec2 vUv;
+precision highp float;uniform sampler2D tD;uniform vec2 uRes;uniform float uDither;uniform float uGrade;uniform float uPx;
+uniform vec3 uGB;uniform vec3 uGW;uniform vec3 uGS;uniform vec3 uGL;uniform float uGSat;varying vec2 vUv;
 float b2(vec2 a){a=floor(a);return fract(a.x/2.0+a.y*a.y*0.75);}
 float b4(vec2 a){return b2(0.5*a)*0.25+b2(a);}
-float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+float hash(vec2 p){p=fract(p*vec2(0.1031,0.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);}
 void main(){
   vec3 c=min(texture2D(tD,vUv).rgb,vec3(1.0));
   vec2 px=floor(vUv*uRes);
-  // grade: pull saturation down, tilt shadows cool-olive and lights to cream, lift blacks so nothing is ever pure black
+  // grade: pull saturation down, tint shadows and lights, lift blacks so nothing is ever pure black
   float l=dot(c,vec3(0.299,0.587,0.114));
-  vec3 g=mix(vec3(l),c,0.62);
-  g=mix(vec3(0.115,0.125,0.12),vec3(0.965,0.945,0.875),g);
-  g*=mix(vec3(0.93,0.99,1.04),vec3(1.03,1.0,0.94),smoothstep(0.2,0.8,l));
+  vec3 g=mix(vec3(l),c,uGSat);
+  g=mix(uGB,uGW,g);
+  g*=mix(uGS,uGL,smoothstep(0.2,0.8,l));
   g=g*g*(3.0-2.0*g)*0.35+g*0.65;
   // stipple: tiny dabs of lighter/darker paint, stronger in the mid-tones (static, like brushwork, not film grain)
-  float st=(hash(px)-0.5)*0.06*(1.0-abs(l*2.0-1.0)*0.6);
+  float mid=1.0-abs(l*2.0-1.0)*0.6;
+  float st;
+  if(uDither>0.5)st=(hash(px)-0.5)*0.06*mid;
+  else{
+    vec2 q=vUv*uRes/uPx;                       // dabs keep their size on screen whatever the pixel density
+    st=((vnoise(q*0.9)-0.5)*0.040+(hash(px)-0.5)*0.022+(vnoise(q*0.22+17.0)-0.5)*0.020)*mid;
+  }
   g+=st;
   c=mix(c,g,uGrade);
-  float b=mix(0.5,b4(px),uDither);
-  float lv=mix(255.0,31.0,uDither);
-  c=floor(clamp(c,0.0,1.0)*lv+b)/lv;
+  if(uDither>0.5){float b=b4(px);c=floor(clamp(c,0.0,1.0)*31.0+b)/31.0;}
+  else c+=(hash(px+0.5)-0.5)/255.0;            // hides 8-bit banding in the sky and the haze
   gl_FragColor=vec4(c,1.0);
 }`;
 
@@ -346,18 +425,32 @@ function colvilleBake(geom,tint,mw){
 let _cvn=0;
 function colvilleMaterial(tex,mode){
   if(!tex){const d=new Uint8Array([255,255,255,255]);tex=new THREE.DataTexture(d,1,1,THREE.RGBAFormat);tex.needsUpdate=true}
-  tex.magFilter=THREE.NearestFilter;tex.minFilter=THREE.NearestMipmapNearestFilter;tex.generateMipmaps=true;
+  if(STYLE.texScale>1){tex.magFilter=THREE.LinearFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.anisotropy=STYLE.anisotropy}else{tex.magFilter=THREE.NearestFilter;tex.minFilter=THREE.NearestMipmapNearestFilter}tex.generateMipmaps=true;
   const name='_ext'+(_cvn++);TEX[name]={tex:tex,mode:mode||0};return MAT(name);
 }
 function colvillePost(renderer){
   const rev=renderer.capabilities.reversedDepthBuffer===true;
-  const rt=new THREE.WebGLRenderTarget(320,240,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
-  rt.depthTexture=new THREE.DepthTexture(320,240);rt.depthTexture.type=rev?THREE.FloatType:THREE.UnsignedIntType;
-  const u={tD:{value:rt.texture},uRes:U.uRes,uDither:{value:1},uGrade:{value:1}},sc=new THREE.Scene(),cam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  let rt=null;
+  const u={tD:{value:null},uRes:U.uRes,uDither:{value:0},uGrade:{value:1},uPx:{value:1},
+    uGB:{value:new THREE.Vector3()},uGW:{value:new THREE.Vector3()},uGS:{value:new THREE.Vector3()},uGL:{value:new THREE.Vector3()},uGSat:{value:0.6}},sc=new THREE.Scene(),cam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
   const q=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms:u,depthTest:false,depthWrite:false,vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}',fragmentShader:POST_FS}));
   q.frustumCulled=false;sc.add(q);renderer.setClearColor(FOG_COL,1);
   const skyCam=new THREE.PerspectiveCamera();
-  return{uniforms:u,reversedDepth:rev,setSize(w,h){renderer.setSize(w,h,false);rt.setSize(w,h);U.uRes.value.set(w,h)},
+  let key='';
+  return{uniforms:u,reversedDepth:rev,
+    // setSize(w, h, opt): w x h is the frame that is drawn. opt.ps1 = the 240-line PS1 frame (nearest upscale, 15-bit dither);
+    // otherwise the frame is anti-aliased (opt.samples, default 4). opt.dab = frame pixels per CSS pixel (keeps the stipple one size).
+    setSize(w,h,opt){
+      opt=opt||{};const ps1=!!opt.ps1,samples=ps1?0:(opt.samples===undefined?4:opt.samples),k=w+'x'+h+'|'+ps1+'|'+samples;
+      renderer.setSize(w,h,false);U.uRes.value.set(w,h);U.uPScale.value=200*h/240;U.uPx.value=Math.max(1,h/240);
+      u.uDither.value=ps1?1:0;u.uPx.value=Math.max(1,opt.dab||1);
+      u.uGB.value.fromArray(STYLE.gradeBlack);u.uGW.value.fromArray(STYLE.gradeWhite);u.uGS.value.fromArray(STYLE.gradeShadow);u.uGL.value.fromArray(STYLE.gradeLight);u.uGSat.value=STYLE.gradeSat;
+      if(k===key)return;key=k;
+      if(rt){rt.depthTexture&&rt.depthTexture.dispose();rt.dispose()}
+      const f=ps1?THREE.NearestFilter:THREE.LinearFilter;
+      rt=new THREE.WebGLRenderTarget(w,h,{minFilter:f,magFilter:f,samples:samples});
+      rt.depthTexture=new THREE.DepthTexture(w,h);rt.depthTexture.type=rev?THREE.FloatType:THREE.UnsignedIntType;
+      u.tD.value=rt.texture},
     // render(scene, camera, sky?): sky is a separate THREE.Scene centred on the origin (see buildSky)
     render(scene,camera,sky){
       renderer.setRenderTarget(rt);
@@ -375,35 +468,75 @@ function colvillePost(renderer){
 const TINT='#ffffff',LIT='#808080',EMI='#000000';
 function makeTex(name,w,h,mode,draw,opt){
   opt=opt||{};
-  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
-  const m=document.createElement('canvas');m.width=w;m.height=h;const mx=m.getContext('2d');
-  mx.fillStyle=mode===1?'#000':'#fff';mx.fillRect(0,0,w,h);
-  x.fillStyle='#000';x.fillRect(0,0,w,h);
-  const P={x,m:mx,w,h,
+  // Painted in the same 64-unit coordinates as before, but on a canvas STYLE.texScale times larger, so curves, type and
+  // edges are sharp at full screen resolution. texScale 1 gives the old chunky PS1 texels back (see STYLE.ps1Textures).
+  const S=opt.scale||STYLE.texScale||1,WW=w*S,HH=h*S;
+  const c=document.createElement('canvas');c.width=WW;c.height=HH;const x=c.getContext('2d',{willReadFrequently:true});
+  const m=document.createElement('canvas');m.width=WW;m.height=HH;const mx=m.getContext('2d',{willReadFrequently:true});
+  mx.fillStyle=mode===1?'#000':'#fff';mx.fillRect(0,0,WW,HH);
+  x.fillStyle='#000';x.fillRect(0,0,WW,HH);
+  x.scale(S,S);mx.scale(S,S);
+  const P={x,m:mx,w,h,S,
     rect(X,Y,W,H,col,mask){x.fillStyle=col;x.fillRect(X,Y,W,H);if(mask){mx.fillStyle=mask;mx.fillRect(X,Y,W,H)}},
     path(fn,col,mask){x.beginPath();fn(x);x.fillStyle=col;x.fill();if(mask){mx.beginPath();fn(mx);mx.fillStyle=mask;mx.fill()}},
     stroke(fn,col,lw,mask){x.beginPath();fn(x);x.strokeStyle=col;x.lineWidth=lw;x.stroke();if(mask){mx.beginPath();fn(mx);mx.strokeStyle=mask;mx.lineWidth=lw;mx.stroke()}},
-    noise(X,Y,W,H,amt){const d=x.getImageData(X,Y,W,H);for(let i=0;i<d.data.length;i+=4){const n=(rnd()-0.5)*2*amt;d.data[i]+=n;d.data[i+1]+=n;d.data[i+2]+=n}x.putImageData(d,X,Y)},
-    grad(X,Y,W,H,c0,c1,mask){const g=x.createLinearGradient(0,Y,0,Y+H);g.addColorStop(0,c0);g.addColorStop(1,c1);x.fillStyle=g;x.fillRect(X,Y,W,H);if(mask){mx.fillStyle=mask;mx.fillRect(X,Y,W,H)}}
+    // grain: a coarse dab layer (one value per old texel, softened) plus fine pigment grain per real texel
+    noise(X,Y,W,H,amt){
+      const x0=Math.max(0,Math.round(X*S)),y0=Math.max(0,Math.round(Y*S)),ww=Math.min(WW-x0,Math.round(W*S)),hh=Math.min(HH-y0,Math.round(H*S));if(ww<=0||hh<=0)return;
+      const d=x.getImageData(x0,y0,ww,hh);
+      if(S===1){for(let i=0;i<d.data.length;i+=4){const n=(rnd()-0.5)*2*amt;d.data[i]+=n;d.data[i+1]+=n;d.data[i+2]+=n}}
+      else{
+        const cw=Math.ceil(ww/S)+2,ch=Math.ceil(hh/S)+2,C=new Float32Array(cw*ch);for(let i=0;i<C.length;i++)C[i]=(rnd()-0.5)*2;
+        for(let j=0;j<hh;j++){const fy=j/S,iy=fy|0,ty=fy-iy,sy=ty*ty*(3-2*ty);
+          for(let i=0;i<ww;i++){const fx=i/S,ix=fx|0,tx=fx-ix,sx=tx*tx*(3-2*tx);
+            const a=C[iy*cw+ix],b=C[iy*cw+ix+1],c2=C[(iy+1)*cw+ix],e=C[(iy+1)*cw+ix+1];
+            const n=((a+(b-a)*sx)*(1-sy)+(c2+(e-c2)*sx)*sy)*amt*0.75+(rnd()-0.5)*amt*0.9,k=(j*ww+i)*4;
+            d.data[k]+=n;d.data[k+1]+=n;d.data[k+2]+=n}}
+      }
+      x.putImageData(d,x0,y0)},
+    grad(X,Y,W,H,c0,c1,mask){const g=x.createLinearGradient(0,Y,0,Y+H);g.addColorStop(0,c0);g.addColorStop(1,c1);x.fillStyle=g;x.fillRect(X,Y,W,H);if(mask){mx.fillStyle=mask;mx.fillRect(X,Y,W,H)}},
+    maskAt(X,Y){return mx.getImageData(Math.round(X*S),Math.round(Y*S),1,1).data[0]}
   };
   draw(P);
-  const d=x.getImageData(0,0,w,h).data,md=mx.getImageData(0,0,w,h).data,out=new Uint8Array(w*h*4);
-  for(let i=0;i<w*h;i++){
-    for(let k=0;k<3;k++){const v=d[i*4+k]>>3;out[i*4+k]=(v<<3)|(v>>2)}   // 15-bit colour
-    const a=md[i*4];out[i*4+3]=mode===1?(a>127?255:0):(a>200?255:a>60?128:0);
+  const d=x.getImageData(0,0,WW,HH).data,md=mx.getImageData(0,0,WW,HH).data,out=new Uint8Array(WW*HH*4);
+  const q15=S===1;
+  for(let i=0;i<WW*HH;i++){
+    if(q15)for(let k=0;k<3;k++){const v=d[i*4+k]>>3;out[i*4+k]=(v<<3)|(v>>2)}   // 15-bit colour (PS1 textures only)
+    else{out[i*4]=d[i*4];out[i*4+1]=d[i*4+1];out[i*4+2]=d[i*4+2]}
+    const a=md[i*4];out[i*4+3]=mode===1?(S===1?(a>127?255:0):a):(a>200?255:a>60?128:0);
   }
-  const t=new THREE.DataTexture(out,w,h,THREE.RGBAFormat);
-  t.magFilter=THREE.NearestFilter;t.minFilter=mode===0&&w===h?THREE.NearestMipmapNearestFilter:THREE.NearestFilter;t.generateMipmaps=mode===0&&w===h;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.needsUpdate=true;
-  TEX[name]={tex:t,mode:mode,noFog:!!opt.noFog,emTint:opt.emTint};
+  const t=new THREE.DataTexture(out,WW,HH,THREE.RGBAFormat);
+  if(S===1){t.magFilter=THREE.NearestFilter;t.minFilter=mode===0&&w===h?THREE.NearestMipmapNearestFilter:THREE.NearestFilter;t.generateMipmaps=mode===0&&w===h}
+  else{
+    // colour is filtered smoothly; the material mask in alpha (mode 0) must not be blended, so the shader reads it from the nearest texel
+    t.magFilter=THREE.LinearFilter;t.minFilter=mode===2?THREE.LinearFilter:THREE.LinearMipmapLinearFilter;t.generateMipmaps=mode!==2;t.anisotropy=STYLE.anisotropy||8}
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;t.needsUpdate=true;
+  TEX[name]={tex:t,mode:mode,noFog:!!opt.noFog,emTint:opt.emTint,size:[WW,HH]};
 }
 const rgb=(r,g,b)=>`rgb(${r|0},${g|0},${b|0})`;
 const gray=(v,dr,dg,db)=>rgb(v+(dr||0),v+(dg||0),v+(db||0));
 
+// soft round dab of paint (radial falloff), in texture units
+function blot(P,X,Y,r,col,alpha){const g=P.x.createRadialGradient(X,Y,0,X,Y,r);g.addColorStop(0,col);g.addColorStop(1,'rgba(0,0,0,0)');
+  // the outer stop must fade the same colour, not black
+  const m=/^#([0-9a-f]{6})$/i.exec(col);if(m){const n=parseInt(m[1],16);const g2=P.x.createRadialGradient(X,Y,0,X,Y,r);g2.addColorStop(0,`rgba(${n>>16},${(n>>8)&255},${n&255},1)`);g2.addColorStop(1,`rgba(${n>>16},${(n>>8)&255},${n&255},0)`);P.x.fillStyle=g2}else P.x.fillStyle=g;
+  P.x.globalAlpha=alpha;P.x.fillRect(X-r,Y-r,r*2,r*2);P.x.globalAlpha=1}
+// the same dab repeated across the edges of a w x h tile, so the texture still tiles
+function blotT(P,X,Y,r,col,alpha,w,h){for(let dx=-w;dx<=w;dx+=w)for(let dy=-h;dy<=h;dy+=h){if(X+dx+r<0||X+dx-r>w||Y+dy+r<0||Y+dy-r>h)continue;blot(P,X+dx,Y+dy,r,col,alpha)}}
+function rrect(c,X,Y,W,H,r){c.moveTo(X+r,Y);c.lineTo(X+W-r,Y);c.quadraticCurveTo(X+W,Y,X+W,Y+r);c.lineTo(X+W,Y+H-r);c.quadraticCurveTo(X+W,Y+H,X+W-r,Y+H);c.lineTo(X+r,Y+H);c.quadraticCurveTo(X,Y+H,X,Y+H-r);c.lineTo(X,Y+r);c.quadraticCurveTo(X,Y,X+r,Y);c.closePath()}
 function paintPlaster(P,X,Y,W,H){
   P.rect(X,Y,W,H,rgb(208,203,194),TINT);
-  for(let i=0;i<10;i++){P.x.globalAlpha=0.07;P.rect(X+ri(0,W-12),Y+ri(0,H-10),ri(6,22),ri(5,18),rnd()<0.5?'#6a6258':'#fffaf0')}
-  for(let i=0;i<5;i++){P.x.globalAlpha=0.10;P.rect(X+ri(0,W-2),Y+ri(0,H-20),ri(1,2),ri(10,30),'#4a4038')}
-  P.x.globalAlpha=1;P.noise(X,Y,W,H,9);
+  if(P.S===1){
+    for(let i=0;i<10;i++){P.x.globalAlpha=0.07;P.rect(X+ri(0,W-12),Y+ri(0,H-10),ri(6,22),ri(5,18),rnd()<0.5?'#6a6258':'#fffaf0')}
+    for(let i=0;i<5;i++){P.x.globalAlpha=0.10;P.rect(X+ri(0,W-2),Y+ri(0,H-20),ri(1,2),ri(10,30),'#4a4038')}
+    P.x.globalAlpha=1;P.noise(X,Y,W,H,9);return;
+  }
+  // tempera plaster: broad soft patches of slightly warmer / cooler paint, faint rain streaks, a hairline crack or two
+  const x=P.x;x.save();x.beginPath();x.rect(X,Y,W,H);x.clip();
+  for(let i=0;i<16;i++)blot(P,X+rr(0,W),Y+rr(0,H),rr(7,22),rnd()<0.5?'#6a6258':'#fffaf0',rr(0.05,0.11));
+  for(let i=0;i<5;i++){const sx=X+rr(0,W),sy=Y+rr(0,H-20),sh=rr(12,34),g=x.createLinearGradient(0,sy,0,sy+sh);g.addColorStop(0,'rgba(74,64,56,0.16)');g.addColorStop(1,'rgba(74,64,56,0)');x.fillStyle=g;x.fillRect(sx,sy,rr(0.8,2.2),sh)}
+  for(let i=0;i<2;i++){let cx=X+rr(4,W-4),cy=Y+rr(0,H*0.6);x.beginPath();x.moveTo(cx,cy);for(let k=0;k<5;k++){cx+=rr(-2.5,2.5);cy+=rr(2,5);x.lineTo(cx,cy)}x.strokeStyle='rgba(60,50,44,0.22)';x.lineWidth=0.3;x.stroke()}
+  x.restore();P.noise(X,Y,W,H,6);
 }
 const SIGNS=[
  // text, style, icon index (or -1)
@@ -426,6 +559,7 @@ function buildTextures(){
   makeTex('sky',8,8,0,P=>{P.rect(0,0,8,8,'#fff',LIT)},{noFog:true});
 
   makeTex('cobble',64,64,0,P=>{
+    if(P.S===1){
     P.rect(0,0,64,64,rgb(104,100,94),TINT);
     for(let r=0;r<8;r++){const off=(r%2)*4+ri(-1,1);
       for(let c=-1;c<9;c++){
@@ -435,9 +569,31 @@ function buildTextures(){
         P.x.globalAlpha=0.22;P.rect(X+2,Y+1,3,1,'#fff');P.rect(X+1,Y+2,1,2,'#fff');P.x.globalAlpha=0.16;P.rect(X+2,Y+6,4,1,'#000');P.rect(X+6,Y+3,1,3,'#000');P.x.globalAlpha=1;
         if(rnd()<0.14){P.x.globalAlpha=0.75;P.rect(X+ri(1,3),Y+ri(1,4),ri(2,4),ri(1,3),'#d4d8ea');P.x.globalAlpha=1}   // snow in the joints
       }}
-    P.noise(0,0,64,64,7);
-  });
+    P.noise(0,0,64,64,7);return}
+    // each sett is a rounded stone with its own tone, a lit shoulder towards the light and a worn crown; dark joints, snow dust in some
+    const x=P.x,K=4,N=8*K,TW=64*K;P.rect(0,0,64,64,rgb(84,80,74),TINT);
+    x.save();x.scale(1/K,1/K);   // K x K the old stone count on the same tile: setts of about 12 cm
+    for(let i=0;i<14*K*K;i++)blotT(P,rr(0,TW),rr(0,TW),rr(5,12),'#3c3830',0.25,TW,TW);
+    for(let r=0;r<N;r++){const off=(r%2)*4+rr(-1,1),row=[];
+      for(let c=0;c<N;c++)row.push({v:rr(134,178),wm:rnd()<0.1,dw:rr(-0.7,0.3),dh:rr(-0.6,0.3),ox:rr(-0.3,0.3),oy:rr(-0.3,0.3),rad:rr(1.5,2.6),t:[rr(-2,8),rr(-3,4),rr(-9,2)],snow:rnd()<0.16,sx:rr(0,5),sw:rr(2,5)});
+      for(let c=-1;c<N+1;c++){const s=row[(c+N)%N],X=c*8+off+0.6+s.ox,Y=r*8+0.7+s.oy,W=6.9+s.dw,H=6.7+s.dh;
+        const col=s.wm?[s.v+12,s.v+14,s.v+20]:[s.v+s.t[0],s.v+s.t[1],s.v+s.t[2]];
+        const g=x.createLinearGradient(X,Y,X+W,Y+H);g.addColorStop(0,rgb(col[0]+16,col[1]+16,col[2]+14));g.addColorStop(0.45,rgb(col[0],col[1],col[2]));g.addColorStop(1,rgb(col[0]-26,col[1]-26,col[2]-24));
+        x.beginPath();rrect(x,X,Y,W,H,s.rad);x.fillStyle=g;x.fill();
+        blot(P,X+W*0.42,Y+H*0.4,W*0.42,'#fff8ea',0.13);
+        if(s.snow){blot(P,X+s.sx,Y+H+0.5,s.sw*0.6,'#dfe3f0',0.8);blot(P,X+s.sx+s.sw*0.5,Y+H+0.4,s.sw*0.45,'#dfe3f0',0.7)}
+      }}
+    for(let i=0;i<10*K*K;i++)blotT(P,rr(0,TW),rr(0,TW),rr(10,26),rnd()<0.5?'#2c2a26':'#f4eee0',0.10,TW,TW);   // worn and damp patches across many stones
+    x.restore();P.noise(0,0,64,64,7);
+  },{scale:STYLE.texScale>1?STYLE.texScale*4:1});
   makeTex('slab',64,64,0,P=>{
+    if(P.S>1){   // four concrete flags: each its own tone, a bevelled edge, damp patches, snow dust in the joints; no repeating crack
+      const x=P.x;P.rect(0,0,64,64,rgb(112,108,102),TINT);
+      for(let j=0;j<2;j++)for(let i=0;i<2;i++){const v=rr(164,188),X=i*32+0.5,Y=j*32+0.5;
+        const g=x.createLinearGradient(X,Y,X+31,Y+31);g.addColorStop(0,rgb(v+8,v+6,v+4));g.addColorStop(1,rgb(v-10,v-12,v-14));x.beginPath();rrect(x,X,Y,31,31,0.8);x.fillStyle=g;x.fill();
+        x.save();x.beginPath();x.rect(X,Y,31,31);x.clip();for(let k=0;k<5;k++)blot(P,X+rr(0,31),Y+rr(0,31),rr(4,11),rnd()<0.6?'#4a4640':'#f6f2e8',0.10);x.restore()}
+      for(let i=0;i<12;i++){const h=rnd()<0.5,t=rr(0,64),o=rnd()<0.5?0:32;blotT(P,h?t:o,h?o:t,rr(1.2,2.6),'#dfe3ee',0.6,64,64)}
+      P.noise(0,0,64,64,7);return}
     P.rect(0,0,64,64,rgb(140,136,130),TINT);
     for(let j=0;j<2;j++)for(let i=0;i<2;i++){const v=ri(166,186);P.rect(i*32+1,j*32+1,30,30,rgb(v,v-2,v-3));P.x.globalAlpha=0.25;P.rect(i*32+1,j*32+1,30,1,'#fff');P.rect(i*32+1,j*32+30,30,1,'#000');P.x.globalAlpha=1}
     for(let i=0;i<7;i++){P.x.globalAlpha=0.6;P.rect(ri(0,56),ri(0,60),ri(3,9),ri(2,4),'#d0d4e6');P.x.globalAlpha=1}
@@ -446,31 +602,69 @@ function buildTextures(){
   });
   makeTex('plaster',64,64,0,P=>paintPlaster(P,0,0,64,64));
   makeTex('rooftile',64,64,0,P=>{
+    if(P.S===1){
     P.rect(0,0,64,64,rgb(92,38,30),TINT);
     for(let r=0;r<8;r++)for(let c=-1;c<9;c++){const X=c*8+(r%2)*4,Y=r*8;const v=ri(-14,14);
       P.rect(X,Y,7,7,rgb(150+v,64+v*0.6,46+v*0.4));P.rect(X+1,Y+6,5,2,rgb(126+v,50+v*0.5,38));P.x.globalAlpha=0.3;P.rect(X,Y,7,1,'#ffd0a0');P.x.globalAlpha=1}
     for(let i=0;i<26;i++){P.x.globalAlpha=0.88;P.rect(ri(-4,60),ri(0,7)*8+ri(0,2),ri(5,16),ri(2,4),'#dfe3f4');P.x.globalAlpha=1}
-    P.noise(0,0,64,64,6);
-  });
+    P.noise(0,0,64,64,6);return}
+    // beaver-tail clay tiles: rounded lower edge, each row laid over the one below with a shadow line, snow caught on the laps
+    const x=P.x,K=2,N=8*K,TW=64*K;P.rect(0,0,64,64,rgb(86,36,28),TINT);
+    x.save();x.scale(1/K,1/K);
+    for(let r=-1;r<N;r++){const vs=[];for(let c=0;c<N;c++)vs.push(rr(-16,16));
+      for(let c=-1;c<N+1;c++){const v=vs[(c+N)%N],X=c*8+(r%2?4:0)+0.25,Y=r*8,W=7.5;
+        const g=x.createLinearGradient(0,Y,0,Y+10.5);g.addColorStop(0,rgb(120+v,48+v*0.5,36+v*0.3));g.addColorStop(0.25,rgb(158+v,70+v*0.6,50+v*0.4));g.addColorStop(1,rgb(142+v,60+v*0.6,44+v*0.4));
+        x.beginPath();x.moveTo(X,Y);x.lineTo(X+W,Y);x.lineTo(X+W,Y+7);x.quadraticCurveTo(X+W,Y+10.4,X+W/2,Y+10.4);x.quadraticCurveTo(X,Y+10.4,X,Y+7);x.closePath();
+        x.shadowColor='rgba(30,10,8,0.55)';x.shadowBlur=1.2*P.S/K;x.shadowOffsetY=0.5*P.S/K;x.fillStyle=g;x.fill();x.shadowColor='transparent';x.shadowBlur=0;x.shadowOffsetY=0}
+    }
+    for(let i=0;i<26*K*K;i++){const sx=rr(-4,TW-4),sy=ri(0,N-1)*8+rr(1.6,3),sw=rr(5,16);for(let k=0;k<sw;k+=1.6)blotT(P,sx+k,sy+rr(-0.4,0.4),rr(1.2,2.2),'#e3e7f6',0.85,TW,TW)}
+    for(let i=0;i<8*K*K;i++)blotT(P,rr(0,TW),rr(0,TW),rr(10,24),rnd()<0.6?'#2a1410':'#e0b090',0.12,TW,TW);
+    x.restore();P.noise(0,0,64,64,5);
+  },{scale:STYLE.texScale>1?STYLE.texScale*2:1});
   makeTex('rooftin',64,64,0,P=>{
+    if(P.S===1){
     P.rect(0,0,64,64,rgb(150,156,158),TINT);
     for(let i=0;i<8;i++){P.x.globalAlpha=0.16;P.rect(ri(0,56),ri(0,56),ri(4,14),ri(4,16),rnd()<0.5?'#7a4a30':'#404a50');P.x.globalAlpha=1}
     for(let c=0;c<4;c++){P.rect(c*16,0,1,64,rgb(70,74,78));P.rect(c*16+1,0,1,64,rgb(205,210,214))}
     P.rect(0,31,64,1,rgb(96,100,104));
     for(let i=0;i<16;i++){P.x.globalAlpha=0.85;P.rect(ri(0,60),ri(0,60),ri(3,9),ri(3,10),'#e2e6f6');P.x.globalAlpha=1}
-    P.noise(0,0,64,64,7);
-  });
+    P.noise(0,0,64,64,7);return}
+    // standing-seam sheet metal: soft rust and soot, a raised seam every 40 cm with a lit and a shaded flank, thin snow drifts
+    const x=P.x;P.rect(0,0,64,64,rgb(150,156,158),TINT);
+    for(let i=0;i<14;i++)blotT(P,rr(0,64),rr(0,64),rr(5,14),rnd()<0.5?'#7a4a30':'#404a50',0.16,64,64);
+    for(let c=0;c<4;c++){const g=x.createLinearGradient(c*16-1.2,0,c*16+2.2,0);g.addColorStop(0,'rgba(60,64,68,0)');g.addColorStop(0.35,'rgba(60,64,68,0.75)');g.addColorStop(0.5,'rgba(215,220,224,0.9)');g.addColorStop(1,'rgba(215,220,224,0)');x.fillStyle=g;x.fillRect(c*16-1.2,0,3.4,64);
+      if(c===0){x.save();x.translate(64,0);x.fillRect(-1.2,0,3.4,64);x.restore()}}
+    x.fillStyle='rgba(96,100,104,0.8)';x.fillRect(0,31.2,64,0.5);x.fillStyle='rgba(225,228,232,0.5)';x.fillRect(0,31.7,64,0.3);
+    for(let i=0;i<20;i++){const sx=rr(0,64),sy=rr(0,64),n=ri(2,5);for(let k=0;k<n;k++)blotT(P,sx+rr(-2,2),sy+k*1.6,rr(1.6,3.2),'#e2e6f6',0.8,64,64)}
+    P.noise(0,0,64,64,6);
+  },{scale:STYLE.texScale>1?STYLE.texScale*2:1});
   makeTex('brick',64,64,0,P=>{
+    if(P.S===1){
     P.rect(0,0,64,64,rgb(96,84,78),TINT);
     for(let r=0;r<16;r++)for(let c=-1;c<9;c++){const v=ri(-16,16);P.rect(c*8+(r%2)*4,r*4,7,3,rgb(142+v,66+v*0.6,48+v*0.4))}
     for(let i=0;i<8;i++){P.x.globalAlpha=0.18;P.rect(ri(0,50),ri(0,50),ri(6,16),ri(6,18),'#1a1418');P.x.globalAlpha=1}
-    P.noise(0,0,64,64,8);
-  });
+    P.noise(0,0,64,64,8);return}
+    const x=P.x,K=4,N=8*K,TW=64*K;P.rect(0,0,64,64,rgb(124,112,102),TINT);   // lime mortar
+    x.save();x.scale(1/K,1/K);
+    for(let r=0;r<2*N;r++){const vs=[];for(let c=0;c<N;c++)vs.push([rr(-18,16),rnd()<0.08]);
+      for(let c=-1;c<N+1;c++){const [v,burnt]=vs[(c+N)%N],X=c*8+(r%2)*4+0.3,Y=r*4+0.3,k=burnt?0.62:1;
+        const g=x.createLinearGradient(0,Y,0,Y+3.3);g.addColorStop(0,rgb((152+v)*k,(74+v*0.6)*k,(54+v*0.4)*k));g.addColorStop(1,rgb((132+v)*k,(60+v*0.6)*k,(44+v*0.4)*k));
+        x.beginPath();rrect(x,X,Y,7.3,3.3,0.35);x.fillStyle=g;x.fill();
+        x.globalAlpha=0.18;x.fillStyle='#ffe0c0';x.fillRect(X+0.3,Y,6.7,0.35);x.globalAlpha=0.22;x.fillStyle='#200c08';x.fillRect(X+0.3,Y+2.95,6.7,0.35);x.globalAlpha=1}}
+    for(let i=0;i<9*K*K;i++)blotT(P,rr(0,TW),rr(0,TW),rr(8,22),'#1a1418',0.2,TW,TW);
+    for(let i=0;i<5*K*K;i++)blotT(P,rr(0,TW),rr(0,TW),rr(6,14),'#e8e0d0',0.1,TW,TW);
+    x.restore();P.noise(0,0,64,64,6);
+  },{scale:STYLE.texScale>1?STYLE.texScale*4:1});
   makeTex('fir',32,32,0,P=>{
+    if(P.S>1){   // needles: many fine strokes hanging down and outwards, darker deep in the branch, snow resting on some
+      const x=P.x;P.rect(0,0,32,32,rgb(120,142,122),TINT);
+      for(let i=0;i<900;i++){const v=rr(70,205),X=rr(-1,33),Y=rr(-1,33),a=rr(1.1,2.0),l=rr(1.2,3.2);x.strokeStyle=rgb(v*0.7,v,v*0.75);x.lineWidth=rr(0.12,0.3);x.beginPath();x.moveTo(X,Y);x.lineTo(X+Math.cos(a)*l,Y+Math.sin(a)*l);x.stroke()}
+      for(let i=0;i<16;i++){const X=rr(0,32),Y=rr(0,32);for(let k=0;k<3;k++)blotT(P,X+k*1.1,Y+rr(-0.3,0.3),rr(0.7,1.3),'#f0f3fb',0.75,32,32)}
+      P.noise(0,0,32,32,5);return}
     P.rect(0,0,32,32,rgb(150,170,150),TINT);
     for(let i=0;i<140;i++){const v=ri(60,200);P.rect(ri(0,31),ri(0,31),1,ri(1,3),rgb(v*0.7,v,v*0.75))}
     for(let i=0;i<10;i++)P.rect(ri(0,29),ri(0,30),ri(2,4),1,'#f4f6ff');
-  });
+  },{scale:STYLE.texScale>1?STYLE.texScale*4:1});
 
   // ---- facade atlas: 4x4 tiles of 64px ----
   makeTex('facade',256,256,0,P=>{
@@ -489,6 +683,15 @@ function buildTextures(){
       else if(kind==='tv'){gl(['#141c3a','#5f8fe8'],EMI);P.rect(gx,gy,gw,13,'#1a2444');P.rect(gx+5,gy+gh-13,12,9,'#a8d0ff');P.rect(gx+5,gy+gh-4,12,4,'#1c2030')}
       else if(kind==='curt'){gl(['#d98a44','#a85a2c'],EMI);for(let i=0;i<6;i++)P.rect(gx+2+i*4,gy,1,gh,'#8a4420')}
       P.rect(tx+31,ty+(arch?14:13),2,arch?38:39,rgb(214,206,188),LIT);P.rect(tx+20,ty+27,24,2,rgb(214,206,188),LIT);
+      if(P.S>1){const x=P.x;x.save();x.beginPath();shape(x,gx,gy,gx+gw,gy+gh);x.clip();
+        const emis=kind!=='dark';
+        let g=x.createLinearGradient(0,gy,0,gy+7);g.addColorStop(0,emis?'rgba(60,30,10,0.5)':'rgba(4,6,14,0.75)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(gx,gy,gw,7+(arch?10:0));
+        g=x.createLinearGradient(gx,0,gx+4,0);g.addColorStop(0,emis?'rgba(60,30,10,0.4)':'rgba(4,6,14,0.6)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(gx,gy,4,gh);
+        x.fillStyle='rgba(255,250,235,0.35)';x.fillRect(tx+31.2,ty+13,0.5,39);x.fillRect(gx,ty+27.2,gw,0.5);
+        x.fillStyle='rgba(20,16,14,0.45)';x.fillRect(tx+32.6,ty+13,0.4,39);x.fillRect(gx,ty+28.6,gw,0.4);
+        x.restore();
+        // frame moulding: a light upper edge and a shadow line beneath the sill
+        x.fillStyle='rgba(255,252,240,0.5)';x.fillRect(tx+13,ty+55,38,0.6);g=x.createLinearGradient(0,ty+58,0,ty+62);g.addColorStop(0,'rgba(20,16,14,0.5)');g.addColorStop(1,'rgba(20,16,14,0)');x.fillStyle=g;x.fillRect(tx+13,ty+58,38,4)}
     };
     win(0,0,'dark');win(64,0,'warm');win(128,0,'tv');win(192,0,'curt');
     win(0,64,'dark',1);win(64,64,'warm',1);
@@ -523,7 +726,7 @@ function buildTextures(){
     // rusticated base
     {const tx=64,ty=192;P.rect(tx,ty,64,64,rgb(150,146,140),TINT);for(let r=0;r<4;r++)for(let c=-1;c<3;c++){const X=tx+c*32+(r%2)*16,Y=ty+r*16;const x0=Math.max(tx,X+1),x1=Math.min(tx+64,X+31);if(x1>x0){P.rect(x0,Y+1,x1-x0,14,rgb(176,172,164));P.rect(x0,Y+13,x1-x0,2,rgb(110,106,102))}}P.noise(tx,ty,64,64,9)}
     win(192,192,'warm2');
-  });
+  },{scale:STYLE.texScale>1?STYLE.texScale*2:1});
 
   // ---- signs: 2 x 16 slots of 128x32 ----
   makeTex('signs',256,512,0,P=>{
@@ -594,11 +797,11 @@ function buildTextures(){
 
   // ---- bare winter tree (cutout) ----
   makeTex('tree',64,64,1,P=>{
-    const br=(x,y,a,l,w)=>{if(l<3)return;const x2=x+Math.cos(a)*l,y2=y+Math.sin(a)*l;P.stroke(c=>{c.moveTo(x,y);c.lineTo(x2,y2)},w>2?'#2a2024':'#34282c',Math.max(1.2,w),'#fff');
+    const FINE=P.S>1,br=(x,y,a,l,w)=>{if(l<(FINE?1.25:3))return;const x2=x+Math.cos(a)*l,y2=y+Math.sin(a)*l;P.stroke(c=>{c.moveTo(x,y);c.lineTo(x2,y2)},w>2?'#2a2024':'#34282c',Math.max(FINE?0.28:1.2,FINE?w*0.8:w),'#fff');
       br(x2,y2,a-rr(0.25,0.6),l*rr(0.62,0.78),w*0.68);br(x2,y2,a+rr(0.25,0.6),l*rr(0.62,0.78),w*0.68);if(rnd()<0.4)br(x2,y2,a+rr(-0.15,0.15),l*0.6,w*0.6)};
     br(32,64,-Math.PI/2,17,4.5);
-    for(let i=0;i<40;i++){const X=ri(6,58),Y=ri(4,40);const d=P.m.getImageData(X,Y+1,1,1).data;if(d[0]>127)P.rect(X-1,Y,3,1,'#e4e8f6','#fff')}
-  });
+    for(let i=0;i<40;i++){const X=ri(6,58),Y=ri(4,40);if(P.maskAt(X,Y+1)>127){if(FINE)P.path(c=>c.ellipse(X+0.5,Y+0.6,1.5,0.45,0,0,6.3),'#dfe3ee','#fff');else P.rect(X-1,Y,3,1,'#e4e8f6','#fff')}}
+  },{scale:STYLE.texScale>1?STYLE.texScale*2:1});
 
   // ---- moon (additive) ----
   makeTex('moon',32,32,2,P=>{
@@ -742,16 +945,21 @@ function person(x,z,yaw,coat,hat,y0){
   f.box(T,-0.14,1.64,-0.14,0.14,1.78,0.14,hat);
 }
 function dog(x,z,yaw,col){
-  const T=xf(yaw,x,0.14,z),f=W.g('flat');
-  f.box(T,-0.13,0.3,-0.4,0.13,0.6,0.4,col,{bottom:1});
-  for(const sx of[-0.1,0.1])for(const sz of[-0.33,0.33])f.box(T,sx-0.04,0,sz-0.04,sx+0.04,0.32,sz+0.04,col);
-  f.box(T,-0.1,0.5,0.36,0.1,0.78,0.6,col);f.box(T,-0.06,0.52,0.59,0.06,0.64,0.78,V.mul(col,0.8));
-  f.box(T,-0.1,0.78,0.38,-0.04,0.88,0.46,V.mul(col,0.6));f.box(T,0.04,0.78,0.38,0.1,0.88,0.46,V.mul(col,0.6));
-  f.box(T,-0.03,0.5,-0.62,0.03,0.56,-0.39,col);
+  const T=xf(yaw,x,0.14,z),f=W.g('flat'),dk=V.mul(col,0.72);
+  f.ball(T,[0,0.47,-0.02],[0.15,0.16,0.4],col,12,7);f.ball(T,[0,0.5,0.24],[0.16,0.18,0.2],col,12,6);
+  f.ball(T,[0,0.56,0.36],[0.1,0.12,0.16],col,10,5);                       // neck
+  f.ball(T,[0,0.7,0.5],[0.105,0.11,0.13],col,12,7);f.ball(T,[0,0.66,0.66],[0.06,0.055,0.11],dk,10,5);
+  f.ball(T,[0,0.67,0.765],[0.028,0.024,0.022],[0.08,0.07,0.07],8,4);     // nose
+  for(const sx of[-1,1]){f.ball(T,[sx*0.085,0.78,0.44],[0.035,0.07,0.05],dk,8,5);
+    for(const sz of[-0.3,0.3]){f.ball(T,[sx*0.1,0.3,sz],[0.05,0.2,0.065],col,8,5);f.ball(T,[sx*0.1,0.1,sz+0.01],[0.036,0.11,0.04],dk,8,4);f.ball(T,[sx*0.1,0.025,sz+0.035],[0.042,0.028,0.06],dk,8,3)}}
+  f.ball(T,[0,0.56,-0.5],[0.03,0.12,0.06],col,8,5);                        // tail
 }
 function crow(x,y,z,yaw){
-  const T=xf(yaw,x,y,z),f=W.g('flat'),c=[0.05,0.05,0.07];
-  f.box(T,-0.06,0.05,-0.14,0.06,0.17,0.12,c,{bottom:1});f.box(T,-0.04,0.14,0.08,0.04,0.24,0.18,c);f.box(T,-0.015,0.17,0.18,0.015,0.2,0.25,[0.12,0.12,0.12]);f.box(T,-0.04,0.07,-0.26,0.04,0.1,-0.12,c);
+  const T=xf(yaw,x,y,z),f=W.g('flat'),c=[0.06,0.06,0.08],c2=[0.09,0.09,0.12];
+  f.ball(T,[0,0.13,0],[0.062,0.065,0.13],c,10,6);f.ball(T,[0,0.21,0.1],[0.042,0.045,0.05],c2,10,6);
+  f.ball(T,[0,0.2,0.165],[0.014,0.016,0.045],[0.14,0.13,0.12],6,4);       // beak
+  f.ball(T,[0,0.12,-0.17],[0.04,0.014,0.1],c,8,4);                         // tail
+  for(const sx of[-1,1]){f.ball(T,[sx*0.055,0.14,-0.03],[0.02,0.05,0.115],c2,8,5);f.ball(T,[sx*0.022,0.035,0.0],[0.007,0.04,0.007],[0.12,0.11,0.1],5,3)}
 }
 function car(x,z,yaw,col){
   const T=xf(yaw,x,0,z),f=W.g('flat'),dk=[0.05,0.05,0.06];
@@ -775,7 +983,7 @@ function xmasTree(x,z){
   W.g('flat').box(ID,x-0.25,y0,z-0.25,x+0.25,y0+1.6,z+0.25,[0.2,0.13,0.1]);
   const tiers=6;
   for(let i=0;i<tiers;i++){const yb=y0+1.2+i*1.35,rb=3.1-i*0.5,yt=yb+2.3;
-    f.lathe(x,z,[[rb,yb,[1.5,1.6,1.8]],[rb*0.55,yb+0.9,[0.42,0.7,0.48]],[rb*0.22,yt,[0.3,0.5,0.36]]],8,6);
+    f.lathe(x,z,[[rb,yb,[1.5,1.6,1.8]],[rb*0.55,yb+0.9,[0.42,0.7,0.48]],[rb*0.22,yt,[0.3,0.5,0.36]]],16,6);
     for(let k=0;k<9;k++){const a=rr(0,6.28),t=rr(0.05,0.7),r=rb*(1-t*0.75)+0.08,y=yb+t*2.2;
       HAL.add([x+Math.cos(a)*r,y,z+Math.sin(a)*r],pick([[1,0.2,0.15],[1,0.75,0.2],[0.25,1,0.35],[0.3,0.5,1],[1,0.3,0.9]]),0.75,0.75)}
   }
@@ -896,7 +1104,7 @@ function buildTram(){
 }
 
 function buildSky(){
-  const grp=new THREE.Group(),sg=new THREE.SphereGeometry(420,48,24),pos=sg.attributes.position,N=pos.count;
+  const grp=new THREE.Group(),sg=new THREE.SphereGeometry(420,96,64),pos=sg.attributes.position,N=pos.count;
   const L=new Float32Array(N*3),T=new Float32Array(N*3).fill(1);
   const gd=V.norm([STYLE.sunDir[0],0,STYLE.sunDir[2]]);
   const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
@@ -904,8 +1112,8 @@ function buildSky(){
     const d=V.norm([pos.getX(i),pos.getY(i),pos.getZ(i)]),h=Math.max(0,d[1]),hl=Math.hypot(d[0],d[2])||1;
     const az=(d[0]*gd[0]+d[2]*gd[2])/hl,g=Math.pow(Math.max(0,az*0.5+0.5),2.2);
     const sd=V.norm([STYLE.sunDir[0],0,STYLE.sunDir[2]]),sa=Math.pow(Math.max(0,((d[0]*sd[0]+d[2]*sd[2])/hl)*0.5+0.5),3);
-    let c=mix([0.86,0.85,0.80],[0.40,0.54,0.68],Math.pow(h,0.6));
-    const gl=sa*Math.exp(-h*3.2);c=[c[0]+0.16*gl,c[1]+0.13*gl,c[2]+0.05*gl];
+    let c=mix(STYLE.skyHorizon,STYLE.skyZenith,Math.pow(h,0.55));
+    const gl=sa*Math.exp(-h*3.2);c=[c[0]+STYLE.skyGlow[0]*gl,c[1]+STYLE.skyGlow[1]*gl,c[2]+STYLE.skyGlow[2]*gl];
     const band=0.5+0.5*Math.sin(h*40+Math.sin(az*2.3)*1.6+d[0]*2.0);
     const bs=Math.exp(-Math.pow((h-0.2)*6,2))*0.10*band;c=[c[0]+bs*0.5,c[1]+bs*0.5,c[2]+bs*0.45];
     if(d[1]<0)c=[FOG_COL.r,FOG_COL.g,FOG_COL.b];
@@ -1029,7 +1237,7 @@ function TatraT3(o){
 function cvTarget(model,halos){W=model;HAL=halos;}
 function setSeed(s){rnd=mulberry(s);}
 function rand(){return rnd();}
-export {STYLE,U,V,xf,ID,Geo,Model,TEX,MAT,Halos,makeSnow,makeLines,colvillePost,colvilleBake,colvilleMaterial,bakeLight,LIGHTS,OCC,FOG_COL,CV_SHADOW_GLSL,
+export {STYLE,MOODS,setMood,blot,blotT,rrect,U,V,xf,ID,Geo,Model,TEX,MAT,Halos,makeSnow,makeLines,colvillePost,colvilleBake,colvilleMaterial,bakeLight,LIGHTS,OCC,FOG_COL,CV_SHADOW_GLSL,
   makeTex,buildTextures,rgb,gray,paintPlaster,SIGNS,signUV,F,iconUV,TINT,LIT,EMI,
   mulberry,setSeed,rand,rr,ri,pick,
   cvTarget,lantern,postLamp,kiosk,person,dog,crow,bareTree,xmasTree,buildSky,PALETTE,LAMP_COL,

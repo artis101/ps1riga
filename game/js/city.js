@@ -101,31 +101,63 @@ function resolveWalls(recs) {
 export function paintCityTextures() {
   const { makeTex, rgb, ri, rand: rnd } = CV;
   CV.setSeed(4242);
+  const { blotT, rr } = CV, FINE = CV.STYLE.texScale > 1, X2 = { scale: FINE ? CV.STYLE.texScale * 2 : 1 };
   makeTex('asphalt', 64, 64, 0, (P) => {
+    if (FINE) {   // worn asphalt: fine aggregate, darker patches of repair, pale salt stains, hairline cracks, slush at random
+      const x = P.x; P.rect(0, 0, 64, 64, rgb(104, 102, 98), CV.TINT);
+      for (let i = 0; i < 26; i++) blotT(P, rr(0, 64), rr(0, 64), rr(5, 16), rnd() < 0.55 ? '#2e2c2a' : '#cfd0d4', rr(0.08, 0.2), 64, 64);
+      for (let i = 0; i < 2600; i++) { const v = ri(70, 165); x.fillStyle = rgb(v, v - 1, v - 3); x.globalAlpha = 0.55; const d = rr(0.12, 0.34); x.fillRect(rr(0, 64), rr(0, 64), d, d); }
+      x.globalAlpha = 1;
+      for (let i = 0; i < 3; i++) { let cx = rr(0, 64), cy = rr(0, 64); x.beginPath(); x.moveTo(cx, cy); for (let k = 0; k < 7; k++) { cx += rr(-4, 4); cy += rr(1.5, 5); x.lineTo(cx, cy); } x.strokeStyle = 'rgba(28,26,24,0.5)'; x.lineWidth = 0.22; x.stroke(); }
+      for (let i = 0; i < 12; i++) { const sx = rr(0, 64), sy = rr(0, 64); for (let k = 0; k < 4; k++) blotT(P, sx + k * 1.3, sy + rr(-0.5, 0.5), rr(0.8, 1.7), '#e6e8f2', 0.55, 64, 64); }
+      P.noise(0, 0, 64, 64, 7); return;
+    }
     P.rect(0, 0, 64, 64, rgb(118, 116, 112), CV.TINT);
     for (let i = 0; i < 240; i++) { const v = ri(90, 150); P.rect(ri(0, 63), ri(0, 63), 1, 1, rgb(v, v - 1, v - 3)); }
     for (let i = 0; i < 6; i++) { P.x.globalAlpha = 0.14; P.rect(ri(0, 50), ri(0, 50), ri(6, 20), ri(4, 14), rnd() < 0.5 ? '#3a3632' : '#d8dae4'); P.x.globalAlpha = 1; }
     P.stroke((c) => { c.moveTo(ri(0, 20), ri(0, 64)); c.lineTo(ri(20, 44), ri(0, 64)); c.lineTo(ri(44, 64), ri(0, 64)); }, 'rgba(40,36,34,0.5)', 1);
     for (let i = 0; i < 10; i++) { P.x.globalAlpha = 0.7; P.rect(ri(0, 60), ri(0, 62), ri(2, 6), 1, '#e6e8f2'); P.x.globalAlpha = 1; }   // salt and slush
     P.noise(0, 0, 64, 64, 6);
-  });
+  }, X2);
   makeTex('grass', 64, 64, 0, (P) => {
+    if (FINE) {   // December grass: dull straw and olive blades, bare earth showing, soft patches of old snow
+      const x = P.x; P.rect(0, 0, 64, 64, rgb(128, 132, 104), CV.TINT);
+      for (let i = 0; i < 22; i++) blotT(P, rr(0, 64), rr(0, 64), rr(5, 15), rnd() < 0.5 ? '#4e4a38' : '#b4b08a', rr(0.12, 0.25), 64, 64);
+      for (let i = 0; i < 3200; i++) { const v = rr(96, 176), X = rr(-1, 65), Y = rr(-1, 65), a = rr(-0.5, 0.5); x.strokeStyle = rgb(v * 0.94, v, v * 0.68); x.lineWidth = rr(0.1, 0.22); x.globalAlpha = 0.8; x.beginPath(); x.moveTo(X, Y); x.lineTo(X + Math.sin(a) * 1.6, Y - Math.cos(a) * rr(0.8, 2)); x.stroke(); }
+      x.globalAlpha = 1;
+      for (let i = 0; i < 9; i++) { const sx = rr(0, 64), sy = rr(0, 64), n = ri(3, 8); for (let k = 0; k < n; k++) blotT(P, sx + rr(-4, 4), sy + rr(-2.5, 2.5), rr(1.6, 4.2), '#e8ebf4', 0.7, 64, 64); }
+      P.noise(0, 0, 64, 64, 6); return;
+    }
     P.rect(0, 0, 64, 64, rgb(150, 156, 128), CV.TINT);
     for (let i = 0; i < 260; i++) { const v = ri(110, 170); P.rect(ri(0, 63), ri(0, 63), 1, ri(1, 2), rgb(v * 0.92, v, v * 0.72)); }
     for (let i = 0; i < 9; i++) { P.x.globalAlpha = 0.85; P.rect(ri(0, 56), ri(0, 56), ri(4, 14), ri(3, 9), '#e8ebf4'); P.x.globalAlpha = 1; }  // snow patches
     P.noise(0, 0, 64, 64, 7);
-  });
+  }, X2);
   makeTex('water', 64, 64, 0, (P) => {
+    if (FINE) {   // still river water: long soft horizontal ripples, lighter where they catch the sky, thin ice floes
+      const x = P.x; P.rect(0, 0, 64, 64, rgb(112, 126, 128), CV.TINT);
+      for (let i = 0; i < 150; i++) { const X = rr(0, 64), Y = rr(0, 64), w = rr(4, 20), h = rr(0.25, 0.8), c = rnd() < 0.6 ? '216,224,224' : '74,88,92';
+        for (const dx of [-64, 0, 64]) { const g = x.createLinearGradient(X + dx - w / 2, 0, X + dx + w / 2, 0); g.addColorStop(0, `rgba(${c},0)`); g.addColorStop(0.5, `rgba(${c},0.34)`); g.addColorStop(1, `rgba(${c},0)`); x.fillStyle = g; x.fillRect(X + dx - w / 2, Y, w, h); } }
+      for (let i = 0; i < 5; i++) { const sx = rr(0, 64), sy = rr(0, 64), n = ri(3, 6); for (let k = 0; k < n; k++) blotT(P, sx + rr(-4, 4), sy + rr(-1, 1), rr(1.5, 3.5), '#eef0f6', 0.5, 64, 64); }
+      P.noise(0, 0, 64, 64, 4); return;
+    }
     P.rect(0, 0, 64, 64, rgb(118, 132, 136), CV.TINT);
     for (let r = 0; r < 16; r++) for (let i = 0; i < 4; i++) { P.x.globalAlpha = 0.35; P.rect(ri(0, 60), r * 4 + ri(0, 2), ri(4, 18), 1, rnd() < 0.6 ? '#d8e0e0' : '#5a686c'); P.x.globalAlpha = 1; }
     for (let i = 0; i < 5; i++) { P.x.globalAlpha = 0.6; P.rect(ri(0, 50), ri(0, 58), ri(5, 14), ri(2, 5), '#eef0f6'); P.x.globalAlpha = 1; }   // ice floes
     P.noise(0, 0, 64, 64, 5);
-  });
+  }, X2);
   makeTex('stone', 64, 64, 0, (P) => {
+    if (FINE) {   // dressed granite blocks: each with its own tone and a bevel, dark weathering under the joints
+      const x = P.x; P.rect(0, 0, 64, 64, rgb(104, 100, 94), CV.TINT);
+      for (let r = 0; r < 4; r++) { const vs = [rr(148, 180), rr(148, 180)];
+        for (let c = -1; c < 3; c++) { const v = vs[(c + 2) % 2], X = c * 32 + (r % 2) * 16 + 0.6, Y = r * 16 + 0.6, g = x.createLinearGradient(0, Y, 0, Y + 14.8); g.addColorStop(0, rgb(v + 10, v + 7, v + 2)); g.addColorStop(0.2, rgb(v, v - 3, v - 8)); g.addColorStop(1, rgb(v - 14, v - 17, v - 22)); x.beginPath(); CV.rrect(x, X, Y, 30.8, 14.8, 0.7); x.fillStyle = g; x.fill(); } }
+      for (let i = 0; i < 18; i++) blotT(P, rr(0, 64), rr(0, 64), rr(3, 10), rnd() < 0.6 ? '#3a362e' : '#e8e2d4', 0.12, 64, 64);
+      P.noise(0, 0, 64, 64, 8); return;
+    }
     P.rect(0, 0, 64, 64, rgb(120, 116, 108), CV.TINT);
     for (let r = 0; r < 4; r++) for (let c = -1; c < 3; c++) { const v = ri(150, 178); P.rect(c * 32 + (r % 2) * 16 + 1, r * 16 + 1, 30, 14, rgb(v, v - 3, v - 8)); }
     P.noise(0, 0, 64, 64, 9);
-  });
+  }, X2);
   makeTex('railing', 32, 16, 1, (P) => {   // cast-iron bridge railing, cut out
     const c = '#3c4244';
     P.rect(0, 0, 32, 2, c, '#fff'); P.rect(0, 13, 32, 2, c, '#fff'); P.rect(0, 0, 3, 16, c, '#fff');
@@ -167,7 +199,7 @@ export function paintCityTextures() {
     planks(192, 128, 1); P.rect(192 + 4, 128 + 10, 56, 2, rgb(96, 90, 84), CV.TINT); P.rect(192 + 31, 128 + 10, 2, 54, rgb(96, 90, 84), CV.TINT);   // plank gate
     planks(0, 192);
     planks(64, 192); P.rect(64, 192 + 50, 64, 14, rgb(136, 132, 126), CV.TINT); P.noise(64, 192 + 50, 64, 14, 10);     // boards on a stone plinth
-  });
+  }, X2);
   CV.MAT('cityWood').side = THREE.FrontSide;
   // City walls get their own single-sided material. Terraced houses share party walls exactly; the two walls face
   // opposite ways, so with back faces culled only one of them can ever be drawn and they cannot z-fight.
@@ -212,7 +244,7 @@ export function buildCity(D, opts = {}) {
   { const img = g.getImageData(0, 0, NW, NH).data; for (let i = 0; i < NP; i++) DK[i] = img[i * 4]; }
   cnv.width = cnv.height = 1;
   const hmTex = new THREE.DataTexture(HM, NW, NH, THREE.RedFormat, THREE.UnsignedByteType);
-  hmTex.magFilter = hmTex.minFilter = THREE.NearestFilter; hmTex.generateMipmaps = false; hmTex.needsUpdate = true;
+  hmTex.magFilter = hmTex.minFilter = THREE.LinearFilter; hmTex.generateMipmaps = false; hmTex.needsUpdate = true;   // linear: shadow edges are smooth lines, not map cells
   CV.U.uHMap.value = hmTex;
   CV.U.uHB.value.set(X0, Z0, 1 / WX, 1 / WZ);
   CV.U.uHS.value.set(127.5, 72);
@@ -410,7 +442,128 @@ export function buildCity(D, opts = {}) {
     }
   });
 
+  // ---------- street lamps (lit: the game is set at dusk) ----------
+  // GUESS: positions are generated, not surveyed. Tall standards with an arm on the wider streets (every 36 m, sides
+  // alternating), cast-iron lantern posts in the lanes and pedestrian streets (every 26 m), a bracket lantern on the
+  // wall where a lane leaves no room for a post. Each lamp gets a glowing head, a halo, and a pool in the lamp map
+  // that every shader reads (U.uLMap), so the light lies on streets, walls, cars and people alike.
+  const lamps = [], lampHalos = new CV.Halos(), lampGrid = new Map();
+  const lampFree = (x, z, r) => {
+    const gi = Math.floor(x / 16), gj = Math.floor(z / 16);
+    for (let i = gi - 1; i <= gi + 1; i++) for (let j = gj - 1; j <= gj + 1; j++) { const a = lampGrid.get(i + ',' + j); if (a) for (const q of a) if (Math.hypot(q[0] - x, q[1] - z) < r) return false; }
+    return true;
+  };
+  const lampAdd = (x, y, z, R, k) => { lamps.push([x, y, z, R, k]); const key = Math.floor(x / 16) + ',' + Math.floor(z / 16); let a = lampGrid.get(key); if (!a) lampGrid.set(key, a = []); a.push([x, z]); };
+  const iron = [0.10, 0.11, 0.11], GLOW = [1.0, 0.88, 0.60], HALO = [0.80, 0.66, 0.36];
+  const onTrack = (x, z) => { for (const t of tracks) for (let i = 0; i < t.length - 1; i++) { const a = t[i], b = t[i + 1]; if (Math.min(a[0], b[0]) - 2.5 > x || Math.max(a[0], b[0]) + 2.5 < x || Math.min(a[1], b[1]) - 2.5 > z || Math.max(a[1], b[1]) + 2.5 < z) continue;
+    const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1, u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2)); if (Math.hypot(x - a[0] - dx * u, z - a[1] - dz * u) < 2.2) return true; } return false; };
+  const treeGrid = new Map();   // lamps keep 2 m clear of the mapped trees (their billboards must not share a plane with a post)
+  for (let i = 0; i + 1 < D.trees.length; i += 2) { const k = Math.floor(D.trees[i] / 6) + ',' + Math.floor(-D.trees[i + 1] / 6); let a = treeGrid.get(k); if (!a) treeGrid.set(k, a = []); a.push(D.trees[i], -D.trees[i + 1]); }
+  const treeNear = (x, z) => { const gi = Math.floor(x / 6), gj = Math.floor(z / 6); for (let i = gi - 1; i <= gi + 1; i++) for (let j = gj - 1; j <= gj + 1; j++) { const a = treeGrid.get(i + ',' + j); if (a) for (let k = 0; k < a.length; k += 2) if (Math.hypot(a[k] - x, a[k + 1] - z) < 2) return true; } return false; };
+  const solid = (x, z) => heightAt(x, z) > 0.6;
+  const lanternHead = (g, gl, x, y, z) => {   // a four-sided lantern: glowing glass, iron cap and finial
+    gl.lathe(x, z, [[0.105, y - 0.27, GLOW], [0.185, y + 0.15, GLOW]], 4, 1);                       // tapered glass, four panes
+    g.lathe(x, z, [[0.06, y - 0.33, iron], [0.125, y - 0.27, iron]], 4, 1);                          // cup under the glass
+    g.lathe(x, z, [[0.27, y + 0.15, iron], [0.2, y + 0.2, iron], [0.09, y + 0.31, iron], [0.03, y + 0.36, iron], [0.03, y + 0.47, iron], [0, y + 0.5, iron]], 4, 1);   // cap and finial
+    g.quad([x - 0.27, y + 0.15, z - 0.27], [x + 0.27, y + 0.15, z - 0.27], [x + 0.27, y + 0.15, z + 0.27], [x - 0.27, y + 0.15, z + 0.27], [0, 0, 1, 1], iron, [0, -1, 0]);   // underside of the cap
+  };
+  const lanternPost = (x, z) => {
+    const g = tileOf(x, z).g('flat'), gl = tileOf(x, z).g('glow');
+    const i2 = [0.15, 0.16, 0.16];
+    g.lathe(x, z, [[0.17, 0, iron], [0.16, 0.12, iron], [0.115, 0.2, i2], [0.105, 0.62, i2], [0.13, 0.68, iron], [0.075, 0.82, i2], [0.058, 1.0, iron], [0.045, 3.45, iron], [0.07, 3.52, i2], [0.07, 3.6, i2], [0.04, 3.68, iron], [0.04, 3.8, iron]], 10, 2);
+    g.box(CV.ID, x - 0.3, 3.5, z - 0.022, x + 0.3, 3.545, z + 0.022, iron, { bottom: 1 });   // ladder bar
+    lanternHead(g, gl, x, 4.1, z);
+    lampHalos.add([x, 4.05, z], HALO, 3.4, 0.03); lampAdd(x, 4.1, z, 13, 0.92);
+  };
+  const wallLantern = (wx, wz, nx, nz) => {   // (wx, wz) on the wall, n pointing away from it
+    const lx = wx + nx * 0.85, lz = wz + nz * 0.85, g = tileOf(lx, lz).g('flat'), gl = tileOf(lx, lz).g('glow');
+    wire.push(wx - nx * 0.1, 4.85, wz - nz * 0.1, lx, 4.85, lz); wire.push(wx - nx * 0.1, 4.3, wz - nz * 0.1, lx, 4.8, lz);
+    lanternHead(g, gl, lx, 4.4, lz);
+    lampHalos.add([lx, 4.35, lz], HALO, 3.4, 0.03); lampAdd(lx, 4.4, lz, 13, 0.92);
+  };
+  (opts.lampPosts || []).forEach(([x, z]) => { if (!solid(x, z) && !treeNear(x, z) && !waterAt(x, z) && lampFree(x, z, 8)) lanternPost(x, z); });
+  const streetLamps = (pts, w, tall) => {
+    const step = tall ? 36 : 26; let acc = step * 0.5, side = 1;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 0.01) continue;
+      const ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
+      for (let sd = 0; sd < l; sd += 2) {
+        acc += 2; if (acc < step) continue;
+        const cx = a[0] + ux * sd, cz = a[1] + uz * sd;
+        if (waterAt(cx, cz) && !deckAt(cx, cz)) continue;
+        if (deckAt(cx, cz)) { acc = 0; continue; }                         // the bridges have their own standards
+        let placed = false;
+        for (const sg of [side, -side]) {
+          const nx = -uz * sg, nz = ux * sg, off = w / 2 + (tall ? 0.9 : 0.55), x = cx + nx * off, z = cz + nz * off;
+          if (!lampFree(x, z, tall ? 20 : 15)) { placed = true; break; }      // another street already lit this spot
+          const g = tileOf(x, z).g('flat'), gl = tileOf(x, z).g('glow');
+          if (treeNear(x, z)) continue;
+          if (!solid(x, z) && !solid(x + nx * 0.4, z + nz * 0.4) && !onTrack(x, z) && !waterAt(x, z)) {
+            if (tall) {
+              const H = 8.2, ax = x - nx * 1.7, az = z - nz * 1.7;
+              g.box(CV.ID, x - 0.13, 0, z - 0.13, x + 0.13, 1.1, z + 0.13, iron);
+              g.box(CV.ID, x - 0.075, 1.1, z - 0.075, x + 0.075, H, z + 0.075, [0.16, 0.17, 0.17]);
+              wire.push(x, H - 0.05, z, ax, H + 0.2, az);
+              g.box(CV.ID, ax - 0.2, H + 0.17, az - 0.2, ax + 0.2, H + 0.27, az + 0.2, iron);
+              gl.box(CV.ID, ax - 0.16, H + 0.05, az - 0.16, ax + 0.16, H + 0.17, az + 0.16, GLOW, { bottom: 1 });
+              lampHalos.add([ax, H + 0.05, az], HALO, 4.4, 0.02); lampAdd(ax, H, az, 21, 1);
+            } else {
+              lanternPost(x, z);
+            }
+            placed = true; break;
+          }
+          // no room for a post: hang a bracket lantern on the wall, if the wall is right there
+          if (!tall) {
+            let dw = -1; for (let d = 0.2; d <= off + 1.2; d += 0.1) if (solid(cx + nx * d, cz + nz * d)) { dw = d; break; }
+            if (dw > 0.9 && !treeNear(cx + nx * (dw - 0.75), cz + nz * (dw - 0.75)) && heightAt(cx + nx * (dw + 0.6), cz + nz * (dw + 0.6)) > 5.5) {
+              wallLantern(cx + nx * (dw + 0.1), cz + nz * (dw + 0.1), -nx, -nz);
+              placed = true; break;
+            }
+          }
+        }
+        if (placed) { acc = 0; side = -side; }
+      }
+    }
+  };
+  if (opts.lamps !== false) D.roads.forEach((r) => { if (r.t === 'r' || r.t === 'p') streetLamps(pairs(r.p), r.t === 'p' ? Math.min(r.w, 4.2) : r.w, r.t === 'r' && r.w >= 6); });
+  // house fronts on squares, yards and quays that no street lamp reaches: a bracket lantern on the wall every 24 m or so
+  if (opts.lamps !== false) D.buildings.forEach((b) => {
+    if (b.ht < 6.5 || (skipLm && b.lm)) return;
+    const r = pairs(b.o);
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i], c = r[(i + 1) % r.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 9) continue;
+      const ux = (c[0] - a[0]) / L, uz = (c[1] - a[1]) / L, n = Math.max(1, Math.round(L / 24));
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n * L, mx = a[0] + ux * t, mz = a[1] + uz * t;
+        for (const sg of [1, -1]) {
+          const nx = -uz * sg, nz = ux * sg;
+          if (!solid(mx - nx * 0.9, mz - nz * 0.9)) continue;                 // n must point out of the house
+          let open = true; for (const d of [0.9, 2, 3.5, 5.5]) { const qx = mx + nx * d, qz = mz + nz * d; if (solid(qx, qz) || (waterAt(qx, qz) && !deckAt(qx, qz))) { open = false; break; } }
+          if (!open || treeNear(mx + nx * 0.85, mz + nz * 0.85) || onTrack(mx + nx * 0.85, mz + nz * 0.85) || !lampFree(mx + nx * 0.85, mz + nz * 0.85, 19)) continue;
+          wallLantern(mx, mz, nx, nz); break;
+        }
+      }
+    }
+  });
+  // the lamp map: same world rectangle as the height map, half its resolution, one channel (shader squares it)
+  {
+    const LW = Math.round(NW / 2), LH = Math.round(NH / 2), lc = document.createElement('canvas'); lc.width = LW; lc.height = LH;
+    const lg = lc.getContext('2d'); lg.fillStyle = '#000'; lg.fillRect(0, 0, LW, LH); lg.globalCompositeOperation = 'lighter';
+    const kx = LW / WX, kz = LH / WZ;
+    for (const [x, , z, R, k] of lamps) {
+      const px = (x - X0) * kx, pz = (z - Z0) * kz, r = R * kx, gr = lg.createRadialGradient(px, pz, 0, px, pz, r), v = (t) => `rgb(${Math.round(255 * k * t)},0,0)`;
+      gr.addColorStop(0, v(1)); gr.addColorStop(0.12, v(0.9)); gr.addColorStop(0.32, v(0.62)); gr.addColorStop(0.62, v(0.3)); gr.addColorStop(1, v(0));
+      lg.fillStyle = gr; lg.fillRect(px - r, pz - r, r * 2, r * 2);
+    }
+    const img = lg.getImageData(0, 0, LW, LH).data, LM = new Uint8Array(LW * LH); for (let i = 0; i < LM.length; i++) LM[i] = img[i * 4];
+    lc.width = lc.height = 1;
+    const lmTex = new THREE.DataTexture(LM, LW, LH, THREE.RedFormat, THREE.UnsignedByteType);
+    lmTex.magFilter = lmTex.minFilter = THREE.LinearFilter; lmTex.generateMipmaps = false; lmTex.needsUpdate = true;
+    CV.U.uLMap.value = lmTex;
+  }
+
   // ---------- buildings ----------
+  const DUSK = CV.STYLE.mood !== 'day';   // people are home and the shops are still open: many more lit windows
   const PAL = CV.PALETTE;
   const plainClass = /^(warehouse|garage|garages|shed|shelter|roof|parking|industrial|service|guardhouse)$/;
   const churchClass = /^(church|cathedral|chapel)$/;
@@ -489,8 +642,8 @@ export function buildCity(D, opts = {}) {
           if (plain) kind = ci === doorAt && r01(rk++) < 0.5 ? 'gate' : 'wall';
           else if (church) kind = ci === doorAt ? 'door' : 'wall';
           else if (ci === doorAt) kind = r01(rk++) < 0.3 ? 'gate' : 'door';
-          else if (shopClass.test(cls) && r01(rk++) < (wood ? 0.07 : 0.45)) kind = r01(rk++) < 0.12 ? 'shopLit' : 'shopDark';
-          else kind = r01(rk++) < 0.15 ? 'base' : 'winDark';
+          else if (shopClass.test(cls) && r01(rk++) < (wood ? 0.07 : 0.45)) kind = r01(rk++) < (DUSK ? 0.58 : 0.12) ? 'shopLit' : 'shopDark';
+          else { const q = r01(rk++); kind = q < 0.15 ? 'base' : DUSK && q > 0.8 ? (q > 0.9 ? 'winLit' : 'winCurt') : 'winDark'; }
           fa.quad(P(u0, yg), P(u1, yg), P(u1, y0), P(u0, y0), CV.F[kind], tint, n);
           if ((kind === 'shopDark' || kind === 'shopLit') && r01(rk++) < 0.35 && L / cols > 1.6) {
             const si = signPool[Math.floor(r01(rk++) * signPool.length)], sw = Math.min(L / cols * 0.94, 2.6), sh = sw / 4, um = (u0 + u1) / 2, du = sw / 2 / L, yc = yg + 0.02 + sh / 2;
@@ -503,7 +656,7 @@ export function buildCity(D, opts = {}) {
           let kind;
           if (plain) kind = 'wall';
           else if (church) kind = f === nf - 1 || r01(rk++) < 0.5 ? 'archDark' : 'wall';
-          else { const q = r01(rk++); kind = q < 0.06 ? 'winCurt' : q < 0.08 ? 'winTV' : q < 0.1 ? 'winLit2' : 'winDark'; }
+          else { const q = r01(rk++); kind = DUSK ? (q < 0.12 ? 'winCurt' : q < 0.15 ? 'winTV' : q < 0.23 ? 'winLit2' : q < 0.31 ? 'winLit' : 'winDark') : (q < 0.06 ? 'winCurt' : q < 0.08 ? 'winTV' : q < 0.1 ? 'winLit2' : 'winDark'); }
           fa.quad(P(u0, yg + (f + 1) * fh), P(u1, yg + (f + 1) * fh), P(u1, yg + f * fh), P(u0, yg + f * fh), CV.F[kind], tint, n);
         }
       }
@@ -568,7 +721,8 @@ export function buildCity(D, opts = {}) {
     group.add(tg);
   });
   const wires = CV.makeLines(wire, [0.12, 0.12, 0.13]); group.add(wires);
-  return { group, heightAt, waterAt, parkAt, deckAt, roads, tracks, foot, bounds: { X0, Z0, WX, WZ }, stats: { tiles: tiles.size, tris: Math.round(tris), buildings: built, wallCuts } };
+  const lampGlow = lampHalos.build(); lampGlow.name = 'lamp-halos'; group.add(lampGlow);
+  return { group, heightAt, waterAt, parkAt, deckAt, roads, tracks, foot, bounds: { X0, Z0, WX, WZ }, lamps, stats: { tiles: tiles.size, tris: Math.round(tris), buildings: built, wallCuts, lamps: lamps.length } };
 }
 
 // Vanšu tilts (1981): one A-shaped pylon by the Ķīpsala bank, the deck hung from it on fans of stays.

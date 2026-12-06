@@ -22,16 +22,40 @@ const V={
 // artificial light is almost absent in daytime (LIGHT_SCALE keeps a trace of it).
 const LIGHTS=[];           // {p:[x,y,z], c:[r,g,b], r:radius}
 const OCC=[];              // shadow casters: [x0,y0,z0,x1,y1,z1]
-const STYLE={
-  ambient:[0.60,0.63,0.68],            // cool, even skylight
-  sunDir:V.norm([-0.45,0.50,0.74]),    // direction towards the sun (low winter afternoon)
-  sunCol:[0.62,0.56,0.44],             // pale straw
-  bounce:[0.10,0.09,0.07],             // warm fill from the ground on downward/vertical faces
-  lightScale:0.16,                     // how much lamps / shop windows count in daylight
-  fog:[0.76,0.77,0.74],fogNear:10,fogFar:170,
-  emissive:0.62,halo:0.22,
-  jitter:0,affine:0                    // PS1 vertex snapping / affine warp: off project-wide (Artis, 2026-12-05). Keep the low-res, dither and chunky textures.
+// Two moods share every other rule. 'dusk' is the project look since 2026-12-06 (Artis: close to Colville's
+// "Soldier and Girl at Station": lamps lit, olive and ochre air, soft light). 'day' is the earlier pale afternoon.
+const MOODS={
+  dusk:{
+    ambient:[0.50,0.51,0.50],            // the last even light of the sky
+    sunDir:V.norm([-0.45,0.36,0.74]),    // the sun is nearly down: long soft shadows, warm upper walls
+    sunCol:[0.44,0.36,0.22],
+    bounce:[0.08,0.07,0.05],
+    lightScale:0.85,                     // lamps and shop windows now carry the scene
+    fog:[0.46,0.48,0.44],fogNear:10,fogFar:170,
+    emissive:1.0,halo:1.0,
+    skyHorizon:[0.50,0.52,0.47],skyZenith:[0.24,0.27,0.27],skyGlow:[0.22,0.17,0.06],
+    lamp:[1.0,0.84,0.50],lampPool:1.0,   // colour and strength of the warm pools under street lamps
+    shadowSoft:5.0,                      // penumbra: smaller = softer
+    ao:0.34,                             // soft darkening where ground meets walls and at the foot of walls
+    // final grade (display values): black point, white point, shadow tint, light tint, saturation.
+    // Sampled from the painting: every tone sits between a warm brown-black and a straw-cream; the sky stays a cooler slate.
+    gradeBlack:[0.10,0.092,0.072],gradeWhite:[0.975,0.945,0.81],gradeShadow:[0.98,1.0,0.95],gradeLight:[1.045,1.0,0.90],gradeSat:0.68
+  },
+  day:{
+    ambient:[0.60,0.63,0.68],sunDir:V.norm([-0.45,0.50,0.74]),sunCol:[0.62,0.56,0.44],bounce:[0.10,0.09,0.07],
+    lightScale:0.16,fog:[0.76,0.77,0.74],fogNear:10,fogFar:170,emissive:0.62,halo:0.22,
+    skyHorizon:[0.86,0.85,0.80],skyZenith:[0.40,0.54,0.68],skyGlow:[0.16,0.13,0.05],
+    lamp:[1.0,0.80,0.46],lampPool:0.10,shadowSoft:14.0,ao:0.22,
+    gradeBlack:[0.115,0.125,0.12],gradeWhite:[0.965,0.945,0.875],gradeShadow:[0.93,0.99,1.04],gradeLight:[1.03,1.0,0.94],gradeSat:0.62
+  }
 };
+const STYLE=Object.assign({
+  jitter:0,affine:0,                   // PS1 vertex snapping / affine warp: off project-wide (Artis, 2026-12-05).
+  // Detail (Artis, 2026-12-06: "PS1 era CD cover level of graphics", no arbitrary limits): textures are painted at
+  // texScale x the old 64 px tiles and filtered smoothly, the frame is drawn at full screen resolution with
+  // anti-aliasing, and the 15-bit dither gives way to a fine tempera stipple. texScale 1 restores the chunky texels.
+  texScale:4,anisotropy:8,mood:'dusk'
+},MOODS.dusk);
 function inShadow(p,n){
   const d=STYLE.sunDir,ox=p[0]+n[0]*0.12+d[0]*0.05,oy=p[1]+n[1]*0.12+d[1]*0.05,oz=p[2]+n[2]*0.12+d[2]*0.05;
   for(let i=0;i<OCC.length;i++){const b=OCC[i];
@@ -118,6 +142,14 @@ class Geo{
       }
     }
   }
+  // ellipsoid in local space through transform T, smooth normals: c = centre, r = radii
+  ball(T,c,r,tint,segs,rings){
+    segs=segs||10;rings=rings||6;const base=this.p.length/3;
+    for(let j=0;j<=rings;j++){const ph=j/rings*Math.PI,sy=Math.cos(ph),sr=Math.sin(ph);
+      for(let i=0;i<=segs;i++){const th=i/segs*6.2832,nx=Math.cos(th)*sr,nz=Math.sin(th)*sr;
+        this.v(T.p([c[0]+nx*r[0],c[1]+sy*r[1],c[2]+nz*r[2]]),i/segs,j/rings,T.n(V.norm([nx/r[0],sy/r[1],nz/r[2]])),tint)}}
+    for(let j=0;j<rings;j++)for(let i=0;i<segs;i++){const k=base+j*(segs+1)+i;this.i.push(k,k+1,k+segs+2,k,k+segs+2,k+segs+1)}
+  }
   build(local){
     const N=this.p.length/3,light=new Float32Array(N*3);
     for(let i=0;i<N;i++){
@@ -147,8 +179,16 @@ const U={
   uFogColor:{value:FOG_COL},uFogNear:{value:STYLE.fogNear},uFogFar:{value:STYLE.fogFar},uEmis:{value:STYLE.emissive},uHalo:{value:STYLE.halo},uTime:{value:0},
   uDynPos:{value:[new THREE.Vector4(0,-99,0,1),new THREE.Vector4(0,-99,0,1),new THREE.Vector4(0,-99,0,1),new THREE.Vector4(0,-99,0,1)]},
   uDynCol:{value:[new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()]},
-  uCam:{value:new THREE.Vector3()},uPScale:{value:200}
+  uCam:{value:new THREE.Vector3()},uPScale:{value:200},uPx:{value:1},
+  uLampCol:{value:new THREE.Vector3(STYLE.lamp[0]*STYLE.lampPool,STYLE.lamp[1]*STYLE.lampPool,STYLE.lamp[2]*STYLE.lampPool)},uSoft:{value:STYLE.shadowSoft},uAO:{value:STYLE.ao}
 };
+// switch mood before anything is built (baked vertex light, sky and lamp strength all read STYLE)
+function setMood(name){
+  const M=MOODS[name];if(!M)return;Object.assign(STYLE,M);STYLE.mood=name;
+  FOG_COL.setRGB(STYLE.fog[0],STYLE.fog[1],STYLE.fog[2]);U.uEmis.value=STYLE.emissive;U.uHalo.value=STYLE.halo;U.uSoft.value=STYLE.shadowSoft;U.uAO.value=STYLE.ao;
+  U.uLampCol.value.set(STYLE.lamp[0]*STYLE.lampPool,STYLE.lamp[1]*STYLE.lampPool,STYLE.lamp[2]*STYLE.lampPool);
+  if(U.uSunDir){U.uSunDir.value.set(STYLE.sunDir[0],STYLE.sunDir[1],STYLE.sunDir[2]);U.uSunCol.value.set(STYLE.sunCol[0],STYLE.sunCol[1],STYLE.sunCol[2])}
+}
 const SNAP=`
 vec4 ps1snap(vec4 p){
   if(p.w>0.0){vec2 g=uRes*0.5;vec2 s=floor(p.xy/p.w*g+0.5)/g*p.w;p.xy=mix(p.xy,s,uJitter);}
@@ -207,7 +247,7 @@ function MAT(name){
 
 // glow halos / stars: additive points with a procedural falloff
 const HALO_VS=`
-uniform vec2 uRes;uniform float uJitter;uniform float uFogNear;uniform float uFogFar;uniform float uTime;uniform float uPScale;uniform float uHalo;
+uniform vec2 uRes;uniform float uJitter;uniform float uFogNear;uniform float uFogFar;uniform float uTime;uniform float uPScale;uniform float uHalo;uniform float uPx;
 attribute vec3 aCol;attribute float aSize;attribute float aTw;
 varying vec3 vCol;varying float vSolid;
 ${SNAP}
@@ -216,7 +256,7 @@ void main(){
   gl_Position=ps1snap(projectionMatrix*mv);
   float d=length(mv.xyz);
   float s=aSize>0.0?aSize*uPScale/d:-aSize;
-  gl_PointSize=clamp(s,1.0,90.0);
+  gl_PointSize=clamp(s,1.0,90.0*uPx);
   vSolid=s<2.5?1.0:0.0;
   float f=aSize>0.0?clamp((d-uFogNear)/(uFogFar-uFogNear),0.0,1.0):0.0;
   float tw=1.0+aTw*sin(uTime*(2.0+aTw*5.0)+position.x*12.9+position.y*7.1+position.z*3.3);
@@ -225,7 +265,7 @@ void main(){
 const HALO_FS=`
 precision mediump float;varying vec3 vCol;varying float vSolid;
 void main(){
-  float r=length(gl_PointCoord-0.5)*2.0;float a=max(0.0,1.0-r);a=a*a*(1.0+2.0*a*a);
+  float r=length(gl_PointCoord-0.5)*2.0;float a=max(0.0,1.0-r);a=a*a*(0.55+2.6*a*a*a*a);
   a=mix(a,1.0,vSolid);
   gl_FragColor=vec4(vCol*a,1.0);
 }`;
@@ -239,7 +279,7 @@ class Halos{
     g.setAttribute('aSize',new THREE.BufferAttribute(new Float32Array(this.s),1));
     g.setAttribute('aTw',new THREE.BufferAttribute(new Float32Array(this.t),1));
     const m=new THREE.ShaderMaterial({vertexShader:HALO_VS,fragmentShader:HALO_FS,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,
-      uniforms:{uRes:U.uRes,uJitter:U.uJitter,uFogNear:U.uFogNear,uFogFar:U.uFogFar,uTime:U.uTime,uPScale:U.uPScale,uHalo:U.uHalo}});
+      uniforms:{uRes:U.uRes,uJitter:U.uJitter,uFogNear:U.uFogNear,uFogFar:U.uFogFar,uTime:U.uTime,uPScale:U.uPScale,uHalo:U.uHalo,uPx:U.uPx}});
     const pts=new THREE.Points(g,m);pts.frustumCulled=false;pts.renderOrder=10;return pts;
   }
 }
@@ -250,14 +290,14 @@ function makeSnow(count){
   for(let i=0;i<count;i++){p[i*3]=rr(0,30);p[i*3+1]=rr(0,30);p[i*3+2]=rr(0,30);a[i*2]=rr(0,6.28);a[i*2+1]=rr(0,1)}
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(p,3));g.setAttribute('aR',new THREE.BufferAttribute(a,2));
-  const m=new THREE.ShaderMaterial({uniforms:{uTime:U.uTime,uCam:U.uCam,uRes:U.uRes,uJitter:U.uJitter},depthWrite:false,
-    vertexShader:`uniform float uTime;uniform vec3 uCam;uniform vec2 uRes;uniform float uJitter;attribute vec2 aR;varying float vA;
+  const m=new THREE.ShaderMaterial({uniforms:{uTime:U.uTime,uCam:U.uCam,uRes:U.uRes,uJitter:U.uJitter,uPScale:U.uPScale,uPx:U.uPx},depthWrite:false,transparent:true,
+    vertexShader:`uniform float uTime;uniform vec3 uCam;uniform vec2 uRes;uniform float uJitter;uniform float uPScale;uniform float uPx;attribute vec2 aR;varying float vA;
     ${SNAP}
     void main(){vec3 p=position;p.y-=uTime*(1.1+aR.y*1.3);p.x+=sin(uTime*0.6+aR.x)*0.5;p.z+=cos(uTime*0.45+aR.x*1.7)*0.5;
       p=mod(p-uCam+15.0,30.0)-15.0+uCam;
       vec4 mv=viewMatrix*vec4(p,1.0);gl_Position=ps1snap(projectionMatrix*mv);
-      float d=length(mv.xyz);gl_PointSize=d<7.0?2.0:1.0;vA=1.0-smoothstep(9.0,15.0,d)*0.6;}`,
-    fragmentShader:`precision mediump float;varying float vA;void main(){gl_FragColor=vec4(mix(vec3(0.80,0.81,0.80),vec3(0.97,0.97,0.95),vA),1.0);}`});
+      float d=length(mv.xyz);gl_PointSize=uPx<1.5?(d<7.0?2.0:1.0):clamp(0.035*uPScale/d,1.5,9.0);vA=1.0-smoothstep(9.0,15.0,d)*0.6;}`,
+    fragmentShader:`precision highp float;uniform float uPx;varying float vA;void main(){float r=length(gl_PointCoord-0.5)*2.0;float a=uPx<1.5?1.0:smoothstep(1.0,0.35,r)*0.85;gl_FragColor=vec4(mix(vec3(0.80,0.81,0.80),vec3(0.97,0.97,0.95),vA),a);}`});
   const pts=new THREE.Points(g,m);pts.frustumCulled=false;pts.renderOrder=8;return pts;
 }
 
@@ -272,28 +312,37 @@ function makeLines(arr,col){
   const l=new THREE.LineSegments(g,m);l.frustumCulled=false;return l;
 }
 
-// final pass: the Colville grade (matte, desaturated, tempera-like) + stipple, then 15-bit colour with ordered dither
+// final pass: the Colville grade (matte, desaturated, tempera-like) + stipple.
+// uDither 0 (default): full resolution, a fine two-scale stipple like tempera dabs on a gessoed panel.
+// uDither 1: the PS1 frame (15-bit colour with a 4x4 ordered dither), for ?lines=240.
 const POST_FS=`
-precision mediump float;uniform sampler2D tD;uniform vec2 uRes;uniform float uDither;uniform float uGrade;varying vec2 vUv;
+precision highp float;uniform sampler2D tD;uniform vec2 uRes;uniform float uDither;uniform float uGrade;uniform float uPx;
+uniform vec3 uGB;uniform vec3 uGW;uniform vec3 uGS;uniform vec3 uGL;uniform float uGSat;varying vec2 vUv;
 float b2(vec2 a){a=floor(a);return fract(a.x/2.0+a.y*a.y*0.75);}
 float b4(vec2 a){return b2(0.5*a)*0.25+b2(a);}
-float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+float hash(vec2 p){p=fract(p*vec2(0.1031,0.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);}
 void main(){
   vec3 c=min(texture2D(tD,vUv).rgb,vec3(1.0));
   vec2 px=floor(vUv*uRes);
-  // grade: pull saturation down, tilt shadows cool-olive and lights to cream, lift blacks so nothing is ever pure black
+  // grade: pull saturation down, tint shadows and lights, lift blacks so nothing is ever pure black
   float l=dot(c,vec3(0.299,0.587,0.114));
-  vec3 g=mix(vec3(l),c,0.62);
-  g=mix(vec3(0.115,0.125,0.12),vec3(0.965,0.945,0.875),g);
-  g*=mix(vec3(0.93,0.99,1.04),vec3(1.03,1.0,0.94),smoothstep(0.2,0.8,l));
+  vec3 g=mix(vec3(l),c,uGSat);
+  g=mix(uGB,uGW,g);
+  g*=mix(uGS,uGL,smoothstep(0.2,0.8,l));
   g=g*g*(3.0-2.0*g)*0.35+g*0.65;
   // stipple: tiny dabs of lighter/darker paint, stronger in the mid-tones (static, like brushwork, not film grain)
-  float st=(hash(px)-0.5)*0.06*(1.0-abs(l*2.0-1.0)*0.6);
+  float mid=1.0-abs(l*2.0-1.0)*0.6;
+  float st;
+  if(uDither>0.5)st=(hash(px)-0.5)*0.06*mid;
+  else{
+    vec2 q=vUv*uRes/uPx;                       // dabs keep their size on screen whatever the pixel density
+    st=((vnoise(q*0.9)-0.5)*0.040+(hash(px)-0.5)*0.022+(vnoise(q*0.22+17.0)-0.5)*0.020)*mid;
+  }
   g+=st;
   c=mix(c,g,uGrade);
-  float b=mix(0.5,b4(px),uDither);
-  float lv=mix(255.0,31.0,uDither);
-  c=floor(clamp(c,0.0,1.0)*lv+b)/lv;
+  if(uDither>0.5){float b=b4(px);c=floor(clamp(c,0.0,1.0)*31.0+b)/31.0;}
+  else c+=(hash(px+0.5)-0.5)/255.0;            // hides 8-bit banding in the sky and the haze
   gl_FragColor=vec4(c,1.0);
 }`;
 
@@ -316,7 +365,7 @@ function colvilleBake(geom,tint,mw){
 let _cvn=0;
 function colvilleMaterial(tex,mode){
   if(!tex){const d=new Uint8Array([255,255,255,255]);tex=new THREE.DataTexture(d,1,1,THREE.RGBAFormat);tex.needsUpdate=true}
-  tex.magFilter=THREE.NearestFilter;tex.minFilter=THREE.NearestMipmapNearestFilter;tex.generateMipmaps=true;
+  if(STYLE.texScale>1){tex.magFilter=THREE.LinearFilter;tex.minFilter=THREE.LinearMipmapLinearFilter;tex.anisotropy=STYLE.anisotropy}else{tex.magFilter=THREE.NearestFilter;tex.minFilter=THREE.NearestMipmapNearestFilter}tex.generateMipmaps=true;
   const name='_ext'+(_cvn++);TEX[name]={tex:tex,mode:mode||0};return MAT(name);
 }
 function colvillePost(renderer){
