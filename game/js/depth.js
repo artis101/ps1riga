@@ -19,6 +19,7 @@ export const DEPTH_RULES = {
 // Heights of flat ground layers, in metres above the cobbles. 1 cm steps, lowest first.
 export const LAYERS = {
   ground: 0,          // cobbles, grass (city.js)
+  deck: 0.005,        // bridge deck slabs: they overlap the bank's cobbles for a few metres (city.js)
   paving: 0.01,       // a landmark's own paving, steps and plinth tops that were modelled at y = 0 (adopt.js lifts them)
   asphalt: 0.02,      // streets
   trackbed: 0.03,     // cobbled tram track bed

@@ -1,18 +1,20 @@
-# Builds game/js/traffic_data.js: the drivable street graph of Vecrīga for the AI traffic.
+# Builds game/js/traffic_data.js: the drivable street graph of the mapped part of Rīga for the AI traffic.
 # Source: Overture Maps transportation segments (release 2026-11-18.0) with their connectors,
 # one-way restrictions, speed limits and prohibited turns; tram stop names from Overture places.
 # Usage: python3 riga-map/pipeline/fetch_overture.py <dir> roads   (and places, see fetch_places below)
 #        python3 game/pipeline/build_traffic.py <dir> game/js/traffic_data.js
 # Output frame = the game's world frame: x east, z = -north, metres, origin as in riga-map.
-import sys, json, math
+import sys, json, math, warnings
+warnings.filterwarnings('ignore')
 import pyarrow.parquet as pq
 from shapely import wkb
 from shapely.geometry import box, LineString, Point
 from shapely.ops import transform, substring
 
 d, outp = sys.argv[1], sys.argv[2]
-W, S, E, N = 24.0990, 56.9435, 24.1175, 56.9540
-LON0, LAT0 = (W + E) / 2, (S + N) / 2
+# extent and frame origin: keep in step with riga-map/pipeline/build_map.py (origin = centre of the first, Old Town tile)
+W, S, E, N = 24.0660, 56.9320, 24.1175, 56.9540
+LON0, LAT0 = (24.0990 + 24.1175) / 2, (56.9435 + 56.9540) / 2
 KX = 111320 * math.cos(math.radians(LAT0)); KY = 111132
 proj = lambda x, y, z=None: ((x - LON0) * KX, (y - LAT0) * KY)
 clip = transform(proj, box(W, S, E, N))

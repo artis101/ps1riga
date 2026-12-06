@@ -1,4 +1,4 @@
-// Old Rīga from the baked map (riga-map/riga-oldtown.json) in the Colville PS1 style.
+// Rīga from the baked map (riga-map/riga.json: Old Town, the Daugava and its bridges, Āgenskalns) in the Colville PS1 style.
 // World frame: metres, three.js x = map x (east), z = -map y (north is -Z), y up.
 //
 // Builds, per 100 m tile, merged Colville meshes for: ground (cobbles, parks, quays), streets,
@@ -65,8 +65,9 @@ function resolveWalls(recs) {
       const sa = (A.a[0] - B.a[0]) * B.ux + (A.a[1] - B.a[1]) * B.uz, sc = (A.c[0] - B.a[0]) * B.ux + (A.c[1] - B.a[1]) * B.uz;
       const s0 = Math.max(0, Math.min(sa, sc)), s1 = Math.min(B.L, Math.max(sa, sc));
       if (s1 - s0 < 0.002) continue;
-      const sm = (s0 + s1) / 2, mx = B.a[0] + B.ux * sm, mz = B.a[1] + B.uz * sm;
-      if (Math.abs((mx - A.a[0]) * A.uz - (mz - A.a[1]) * A.ux) > GAP) continue;   // not in A's plane there
+      // distance of B from A's plane at both ends of the overlap: in the plane, or crossing it at a shallow angle
+      const off = (sv) => (B.a[0] + B.ux * sv - A.a[0]) * A.uz - (B.a[1] + B.uz * sv - A.a[1]) * A.ux, d0 = off(s0), d1 = off(s1);
+      if (Math.min(Math.abs(d0), Math.abs(d1)) > GAP && d0 * d1 > 0) continue;   // not in A's plane anywhere along the overlap
       const out = [];
       for (const [p0, p1, q0, q1] of B.pieces) {
         const a0 = Math.max(p0, s0), a1 = Math.min(p1, s1), b0 = Math.max(q0, y0), b1 = Math.min(q1, y1);
@@ -125,6 +126,49 @@ export function paintCityTextures() {
     for (let r = 0; r < 4; r++) for (let c = -1; c < 3; c++) { const v = ri(150, 178); P.rect(c * 32 + (r % 2) * 16 + 1, r * 16 + 1, 30, 14, rgb(v, v - 3, v - 8)); }
     P.noise(0, 0, 64, 64, 9);
   });
+  makeTex('railing', 32, 16, 1, (P) => {   // cast-iron bridge railing, cut out
+    const c = '#3c4244';
+    P.rect(0, 0, 32, 2, c, '#fff'); P.rect(0, 13, 32, 2, c, '#fff'); P.rect(0, 0, 3, 16, c, '#fff');
+    for (let i = 0; i < 5; i++) P.rect(6 + i * 5, 2, 1, 11, c, '#fff');
+  });
+  // Wooden houses of Pārdaugava (Āgenskalns, Ķīpsala): the facade atlas again, same 4x4 layout as CV.F, in plank siding.
+  // Boards are near white so the per-house tint paints them; frames stay white, glass stays dark.
+  CV.setSeed(1898);
+  makeTex('cityWood', 256, 256, 0, (P) => {
+    const planks = (X, Y, vertical) => {
+      P.rect(X, Y, 64, 64, rgb(214, 208, 196), CV.TINT);
+      for (let i = 0; i < 64; i += vertical ? 4 : 5) {
+        const v = ri(150, 176);
+        if (vertical) P.rect(X + i, Y, 1, 64, rgb(v, v - 4, v - 10), CV.TINT); else { P.rect(X, Y + i + 4, 64, 1, rgb(v, v - 4, v - 10), CV.TINT); P.rect(X, Y + i, 64, 1, rgb(232, 228, 216), CV.TINT); }
+      }
+      for (let i = 0; i < 7; i++) { P.x.globalAlpha = 0.1; P.rect(X + ri(0, 50), Y + ri(0, 56), ri(6, 14), ri(3, 8), rnd() < 0.6 ? '#5a5046' : '#fffaf0'); P.x.globalAlpha = 1; }
+      P.noise(X, Y, 64, 64, 7);
+    };
+    const frame = rgb(238, 234, 224), glassD = ['#141a2c', '#27314e'], glassW = ['#ffdf94', '#eea24c'];
+    const win = (tx, ty, lit, kind) => {
+      planks(tx, ty);
+      P.rect(tx + 14, ty + 9, 36, 44, frame, CV.LIT); P.rect(tx + 12, ty + 6, 40, 4, frame, CV.LIT); P.rect(tx + 12, ty + 52, 40, 3, frame, CV.LIT);
+      P.grad(tx + 17, ty + 12, 30, 38, lit ? glassW[0] : glassD[0], lit ? glassW[1] : glassD[1], lit ? CV.EMI : CV.LIT);
+      if (!lit) { P.x.globalAlpha = 0.22; P.rect(tx + 17, ty + 12, 30, 14, '#e8e0d0'); P.x.globalAlpha = 1; }   // net curtain
+      if (kind === 'tv') { P.rect(tx + 17, ty + 12, 30, 20, '#1a2444', CV.EMI); P.rect(tx + 24, ty + 36, 14, 10, '#a8d0ff', CV.EMI); }
+      if (kind === 'curt') for (let i = 0; i < 7; i++) P.rect(tx + 18 + i * 4, ty + 12, 1, 38, '#8a4420', CV.EMI);
+      P.rect(tx + 31, ty + 12, 2, 38, frame, CV.LIT); P.rect(tx + 17, ty + 24, 30, 2, frame, CV.LIT);
+    };
+    win(0, 0, 0); win(64, 0, 1); win(128, 0, 1, 'tv'); win(192, 0, 1, 'curt'); win(0, 64, 0); win(64, 64, 1); win(192, 192, 1, 'curt');
+    planks(128, 64);
+    planks(192, 64); P.rect(192, 64, 64, 5, frame, CV.LIT); P.rect(192, 120, 64, 8, frame, CV.LIT);                    // eaves board
+    { const tx = 0, ty = 128; planks(tx, ty); P.rect(tx + 17, ty + 8, 30, 56, frame, CV.LIT); P.rect(tx + 20, ty + 11, 24, 53, rgb(70, 46, 34), CV.LIT);   // door
+      P.rect(tx + 22, ty + 13, 20, 9, '#e0a050', CV.EMI); for (let k = 0; k < 2; k++) { P.rect(tx + 22 + k * 11, ty + 26, 9, 15, rgb(52, 34, 26)); P.rect(tx + 22 + k * 11, ty + 44, 9, 16, rgb(52, 34, 26)); }
+      P.rect(tx + 14, ty + 61, 36, 3, rgb(128, 124, 118), CV.TINT); }
+    const shop = (tx, ty, lit) => { planks(tx, ty); P.rect(tx + 5, ty + 12, 54, 40, frame, CV.LIT);
+      P.grad(tx + 8, ty + 15, 48, 34, lit ? glassW[0] : glassD[0], lit ? glassW[1] : glassD[1], lit ? CV.EMI : CV.LIT); P.rect(tx + 31, ty + 15, 2, 34, frame, CV.LIT);
+      P.rect(tx, ty + 56, 64, 8, rgb(132, 128, 122), CV.TINT); };
+    shop(64, 128, 1); shop(128, 128, 0); shop(128, 192, 1);
+    planks(192, 128, 1); P.rect(192 + 4, 128 + 10, 56, 2, rgb(96, 90, 84), CV.TINT); P.rect(192 + 31, 128 + 10, 2, 54, rgb(96, 90, 84), CV.TINT);   // plank gate
+    planks(0, 192);
+    planks(64, 192); P.rect(64, 192 + 50, 64, 14, rgb(136, 132, 126), CV.TINT); P.noise(64, 192 + 50, 64, 14, 10);     // boards on a stone plinth
+  });
+  CV.MAT('cityWood').side = THREE.FrontSide;
   // City walls get their own single-sided material. Terraced houses share party walls exactly; the two walls face
   // opposite ways, so with back faces culled only one of them can ever be drawn and they cannot z-fight.
   CV.TEX.cityWall = Object.assign({}, CV.TEX.facade);
@@ -138,13 +182,15 @@ function frac(x) { return x - Math.floor(x); }
 
 export function buildCity(D, opts = {}) {
   const B = D.bounds, X0 = B[0], Z0 = -B[3], WX = B[2] - B[0], WZ = B[3] - B[1];
-  const N = 2048, sx = N / WX, sz = N / WZ;
+  // mask raster: 2048 px across the first (Old Town) tile, 4096 px across the long side of the bigger map (square pixels)
+  const NL = Math.max(WX, WZ) > 1500 ? 4096 : 2048, NW = Math.round(NL * WX / Math.max(WX, WZ)), NH = Math.round(NL * WZ / Math.max(WX, WZ));
+  const sx = NW / WX, sz = NH / WZ;
   const skipLm = opts.skipLandmarks !== false;
 
   // ---------- masks: R = building height x2, G = water, B = park ----------
-  const cnv = document.createElement('canvas'); cnv.width = cnv.height = N;
+  const cnv = document.createElement('canvas'); cnv.width = NW; cnv.height = NH;
   const g = cnv.getContext('2d');
-  g.fillStyle = '#000'; g.fillRect(0, 0, N, N);
+  g.fillStyle = '#000'; g.fillRect(0, 0, NW, NH);
   g.globalCompositeOperation = 'lighten';
   const ring = (o) => { g.moveTo((o[0] - X0) * sx, (B[3] - o[1]) * sz); for (let i = 2; i < o.length; i += 2) g.lineTo((o[i] - X0) * sx, (B[3] - o[i + 1]) * sz); g.closePath(); };
   const fill = (rec, style) => { g.beginPath(); ring(rec.o); (rec.h || []).forEach(ring); g.fillStyle = style; g.fill('evenodd'); };
@@ -158,18 +204,23 @@ export function buildCity(D, opts = {}) {
     return Math.min(h, 120);
   };
   D.buildings.forEach((b) => { const h = hmHeight(b); if (h > 0.3) fill(b, `rgb(${Math.min(255, Math.round(h * 2))},0,0)`); });
-  const img = g.getImageData(0, 0, N, N).data;
-  const HM = new Uint8Array(N * N), WA = new Uint8Array(N * N), PK = new Uint8Array(N * N);
-  for (let i = 0; i < N * N; i++) { HM[i] = img[i * 4]; WA[i] = img[i * 4 + 1]; PK[i] = img[i * 4 + 2]; }
-  const hmTex = new THREE.DataTexture(HM, N, N, THREE.RedFormat, THREE.UnsignedByteType);
+  const NP = NW * NH, HM = new Uint8Array(NP), WA = new Uint8Array(NP), PK = new Uint8Array(NP), DK = new Uint8Array(NP);
+  { const img = g.getImageData(0, 0, NW, NH).data; for (let i = 0; i < NP; i++) { HM[i] = img[i * 4]; WA[i] = img[i * 4 + 1]; PK[i] = img[i * 4 + 2]; } }
+  // second pass on the same canvas: bridge decks (ground over water)
+  g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, NW, NH);
+  (D.decks || []).forEach((r) => fill(r, '#fff'));
+  { const img = g.getImageData(0, 0, NW, NH).data; for (let i = 0; i < NP; i++) DK[i] = img[i * 4]; }
+  cnv.width = cnv.height = 1;
+  const hmTex = new THREE.DataTexture(HM, NW, NH, THREE.RedFormat, THREE.UnsignedByteType);
   hmTex.magFilter = hmTex.minFilter = THREE.NearestFilter; hmTex.generateMipmaps = false; hmTex.needsUpdate = true;
   CV.U.uHMap.value = hmTex;
   CV.U.uHB.value.set(X0, Z0, 1 / WX, 1 / WZ);
   CV.U.uHS.value.set(127.5, 72);
-  const px = (x, z) => { const i = Math.floor((x - X0) * sx), j = Math.floor((z - Z0) * sz); return (i < 0 || j < 0 || i >= N || j >= N) ? -1 : j * N + i; };
+  const px = (x, z) => { const i = Math.floor((x - X0) * sx), j = Math.floor((z - Z0) * sz); return (i < 0 || j < 0 || i >= NW || j >= NH) ? -1 : j * NW + i; };
   const heightAt = (x, z) => { const k = px(x, z); return k < 0 ? 0 : HM[k] * 0.5; };
   const waterAt = (x, z) => { const k = px(x, z); return k >= 0 && WA[k] > 127; };
   const parkAt = (x, z) => { const k = px(x, z); return k >= 0 && PK[k] > 127; };
+  const deckAt = (x, z) => { const k = px(x, z); return k >= 0 && DK[k] > 127; };
 
   // ---------- tiles ----------
   const tiles = new Map();
@@ -245,7 +296,14 @@ export function buildCity(D, opts = {}) {
   });
 
   // ---------- streets, footways, tram tracks ----------
+  // no segment longer than 30 m: haze is per vertex, and a 500 m bridge is two points in the data
+  const dense = (pts) => {
+    const out = [pts[0]];
+    for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 30); for (let k = 1; k <= n; k++) out.push(k === n ? b : [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
+    return out;
+  };
   const strip = (pts, w, y, tex, tint, uvScale, off = 0) => {
+    pts = dense(pts);
     const n = pts.length, hw = w / 2, L = [], R = [];
     for (let i = 0; i < n; i++) {
       const a = pts[Math.max(0, i - 1)], c = pts[Math.min(n - 1, i + 1)], dx = c[0] - a[0], dz = c[1] - a[1], l = Math.hypot(dx, dz) || 1;
@@ -274,8 +332,56 @@ export function buildCity(D, opts = {}) {
     strip(pts, 0.11, LAYERS.rail, 'flat', railTint, 1, -0.762);
   });
 
+  // ---------- bridges: deck slabs over the water, side faces, railings, piers, lamps; the Vanšu tilts pylon and stays ----------
+  const wire = [];
+  const deckTint = [0.9, 0.9, 0.88], sideTint = [0.72, 0.71, 0.68], pierTint = [0.8, 0.78, 0.74], DECK_UNDER = -0.55;
+  (D.decks || []).forEach((dk) => {
+    const dOuter = pairs(dk.o), dHoles = (dk.h || []).map(pairs);
+    const inDeck = (x, z) => inRing(dOuter, x, z) && !dHoles.some((h) => inRing(h, x, z));
+    const big = dk.ax && dk.ax[4] > 80;
+    (dk.c || [dk]).forEach((c) => {
+      let outer = pairs(c.o); if (outer.length < 3) return;
+      if (area(outer) < 0) outer.reverse();
+      const holes = (c.h || []).map((h) => { const r = pairs(h); if (area(r) > 0) r.reverse(); return r; });
+      let cx = 0, cz = 0; outer.forEach((q) => { cx += q[0]; cz += q[1]; }); cx /= outer.length; cz /= outer.length;
+      const M = tileOf(cx, cz);
+      flatPoly(M.g('slab'), outer, holes, LAYERS.deck, deckTint, up);
+      [outer, ...holes].forEach((r) => { let run = 0; for (let i = 0; i < r.length; i++) {
+        const a = r[i], b = r[(i + 1) % r.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
+        if (L < 0.05) continue;
+        const nx = dz / L, nz = -dx / L, mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+        if (inDeck(mx + nx * 0.4, mz + nz * 0.4)) continue;                     // a seam between two pieces of the same deck
+        if (!waterAt(mx + nx * 1.6, mz + nz * 1.6)) continue;                   // the end on the bank: the street carries on
+        M.g('stone').quad([b[0], LAYERS.deck, b[1]], [a[0], LAYERS.deck, a[1]], [a[0], DECK_UNDER, a[1]], [b[0], DECK_UNDER, b[1]], [run / 3, 0, (run + L) / 3, 0.2], sideTint, [nx, 0, nz]);
+        const tr = Math.min(0.015, L / 4) / L;   // 1.5 cm short at both ends: the pieces of one deck never share a railing plane
+        const ia = [a[0] + dx * tr - nx * 0.18, a[1] + dz * tr - nz * 0.18], ib = [b[0] - dx * tr - nx * 0.18, b[1] - dz * tr - nz * 0.18];
+        M.g('railing').quad([ib[0], 1.08, ib[1]], [ia[0], 1.08, ia[1]], [ia[0], LAYERS.deck, ia[1]], [ib[0], LAYERS.deck, ib[1]], [run / 1.6, 0.02, (run + L) / 1.6, 0.98], [1, 1, 1], [nx, 0, nz]);
+        if (big) for (let s = 18 - (run % 36); s < L; s += 36) {                 // a lamp standard every 36 m along the big bridges
+          if (s < 0) continue;
+          const lx = a[0] + dx * s / L - nx * 0.55, lz = a[1] + dz * s / L - nz * 0.55, f = M.g('flat'), dark = [0.16, 0.18, 0.18];
+          f.box(CV.ID, lx - 0.08, LAYERS.deck, lz - 0.08, lx + 0.08, 7.2, lz + 0.08, dark);
+          f.box(CV.ID, lx - 0.16, LAYERS.deck, lz - 0.16, lx + 0.16, 0.9, lz + 0.16, dark);
+          const ax = lx - nx * 1.5, az = lz - nz * 1.5;
+          wire.push(lx, 7.15, lz, ax, 7.3, az);
+          M.g('glow').box(CV.ID, ax - 0.22, 7.12, az - 0.22, ax + 0.22, 7.3, az + 0.22, [1, 0.9, 0.7], { bottom: 1 });
+        }
+        run += L;
+      } });
+    });
+    (dk.piers || []).forEach((pr) => {
+      let r = pairs(pr); if (area(r) < 0) r.reverse();
+      let cx = 0, cz = 0; r.forEach((q) => { cx += q[0]; cz += q[1]; }); cx /= r.length; cz /= r.length;
+      const st = tileOf(cx, cz).g('stone');
+      for (let i = 0; i < r.length; i++) {
+        const a = r[i], b = r[(i + 1) % r.length], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1;
+        st.quad([b[0], DECK_UNDER - 0.004, b[1]], [a[0], DECK_UNDER - 0.004, a[1]], [a[0], -2.6, a[1]], [b[0], -2.6, b[1]], [0, 0, L / 3, 0.7], pierTint, [dz / L, 0, -dx / L]);
+      }
+    });
+    if (dk.n === 'Vanšu tilts' && dk.ax) vansuPylon(dk, tileOf, wire);
+  });
+
   // ---------- overhead contact wire + poles along the tram tracks ----------
-  const wire = [], poleGeo = (x, z) => tileOf(x, z).g('flat');
+  const poleGeo = (x, z) => tileOf(x, z).g('flat');
   const nearestOther = (pt, self) => {
     let best = null, bd = 9;
     tracks.forEach((t) => { if (t === self) return; for (let i = 0; i < t.length - 1; i++) {
@@ -297,7 +403,7 @@ export function buildCity(D, opts = {}) {
         const o = nearestOther([x, z], pts);
         if (o && (o[0] - x) * nx + (o[1] - z) * nz > 0) { nx = -nx; nz = -nz; }
         const pxp = x + nx * 3.1, pzp = z + nz * 3.1;
-        if (heightAt(pxp, pzp) > 1 || waterAt(pxp, pzp)) continue;
+        if (heightAt(pxp, pzp) > 1 || (waterAt(pxp, pzp) && !deckAt(pxp, pzp))) continue;
         poleGeo(pxp, pzp).box(CV.ID, pxp - 0.09, 0, pzp - 0.09, pxp + 0.09, 6.3, pzp + 0.09, [0.2, 0.22, 0.22]);
         wire.push(pxp, 6.0, pzp, x, 5.75, z);
       }
@@ -309,6 +415,9 @@ export function buildCity(D, opts = {}) {
   const plainClass = /^(warehouse|garage|garages|shed|shelter|roof|parking|industrial|service|guardhouse)$/;
   const churchClass = /^(church|cathedral|chapel)$/;
   const shopClass = /^(retail|commercial|hotel|office|)$/;
+  const woodClass = /^(house|detached|semidetached_house|residential|apartments|)$/;
+  const WOOD_EAST = -640;   // world x of the Daugava's left bank at its nearest: everything west of it is Pārdaugava
+  const WOOD_PAL = [[0.78, 0.66, 0.42], [0.56, 0.62, 0.5], [0.62, 0.46, 0.36], [0.7, 0.36, 0.3], [0.62, 0.68, 0.72], [0.86, 0.82, 0.7], [0.5, 0.44, 0.38], [0.74, 0.72, 0.62]];
   const signPool = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
   let built = 0;
   // pass 1: footprints and wall rectangles of every building, then cut walls that share a plane (resolveWalls)
@@ -334,14 +443,30 @@ export function buildCity(D, opts = {}) {
     recs.push(R);
   });
   const { cuts: wallCuts, blocked: signBlocked } = resolveWalls(recs);
+  // Flat tops of hipped roofs: two overlapping buildings can end at the same height. Each top claims its height
+  // over its bounding box; a later one that would share it moves up 4 mm at a time.
+  const claimed = new Map();
+  const claimY = (y, ringPts) => {
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; ringPts.forEach((q) => { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); });
+    const cell = Math.floor((x0 + x1) / 2 / 64) + ',' + Math.floor((z0 + z1) / 2 / 64), near = [];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const a = claimed.get((Math.floor((x0 + x1) / 2 / 64) + i) + ',' + (Math.floor((z0 + z1) / 2 / 64) + j)); if (a) near.push(...a); }
+    for (let tries = 0; tries < 20 && near.some((c) => Math.abs(c.y - y) < 0.0035 && c.x0 < x1 && c.x1 > x0 && c.z0 < z1 && c.z1 > z0); tries++) y += 0.004;
+    if (!claimed.has(cell)) claimed.set(cell, []);
+    claimed.get(cell).push({ y, x0, z0, x1, z1 });
+    return y;
+  };
   // pass 2: geometry
   recs.forEach((R) => {
     const { b, bi, outer, holes, cx, cz, base, top, bodyTop } = R;
     const s = b.s || 0.5;
     const M = tileOf(cx, cz);
     const cls = b.c || '';
-    const tint = CV.V.mul(PAL[Math.floor(s * 997) % PAL.length], 0.84 + 0.16 * frac(s * 13.7));
+    let tint = CV.V.mul(PAL[Math.floor(s * 997) % PAL.length], 0.84 + 0.16 * frac(s * 13.7));
     const plain = plainClass.test(cls) || top - base < 3.2, church = churchClass.test(cls) || !!b.spire;
+    // GUESS: west of the Daugava a low, small house is a wooden one three times in four (the data does not say)
+    const wood = !plain && !church && cx < WOOD_EAST && base < 0.5 && top - base < 9.7 && Math.abs(area(outer)) < 460 && woodClass.test(cls) && frac(s * 7.31 + 0.2) < 0.75;
+    const wallTex = wood ? 'cityWood' : 'cityWall';
+    if (wood) tint = CV.V.mul(WOOD_PAL[Math.floor(s * 613) % WOOD_PAL.length], 0.86 + 0.14 * frac(s * 13.7));
     const r01 = (k) => frac(Math.sin(bi * 12.9898 + k * 78.233) * 43758.5453);
     let rk = 0, curWall = null;
     const wall = (a, c, y0, y1) => {
@@ -350,7 +475,7 @@ export function buildCity(D, opts = {}) {
       if (L < 0.05) return;
       // CCW in (x,z) with y up: area>0 means counter-clockwise seen from -y ... outward = (dz,-dx)
       const n = [dz / L, 0, -dx / L];
-      const fa = M.g('cityWall');
+      const fa = M.g(wallTex);
       const P = (u, y, d = 0) => [a[0] + dx * (1 - u) + n[0] * d, y, a[1] + dz * (1 - u) + n[2] * d];   // u runs left to right as seen from outside
       const cols = Math.max(1, Math.round(L / 2.8));
       if (L < 1.4 || y1 - y0 < 1) { fa.quad(P(0, y1), P(1, y1), P(1, y0), P(0, y0), CV.F.wall, tint, n); return; }
@@ -364,13 +489,14 @@ export function buildCity(D, opts = {}) {
           if (plain) kind = ci === doorAt && r01(rk++) < 0.5 ? 'gate' : 'wall';
           else if (church) kind = ci === doorAt ? 'door' : 'wall';
           else if (ci === doorAt) kind = r01(rk++) < 0.3 ? 'gate' : 'door';
-          else if (shopClass.test(cls) && r01(rk++) < 0.45) kind = r01(rk++) < 0.12 ? 'shopLit' : 'shopDark';
+          else if (shopClass.test(cls) && r01(rk++) < (wood ? 0.07 : 0.45)) kind = r01(rk++) < 0.12 ? 'shopLit' : 'shopDark';
           else kind = r01(rk++) < 0.15 ? 'base' : 'winDark';
           fa.quad(P(u0, yg), P(u1, yg), P(u1, y0), P(u0, y0), CV.F[kind], tint, n);
           if ((kind === 'shopDark' || kind === 'shopLit') && r01(rk++) < 0.35 && L / cols > 1.6) {
             const si = signPool[Math.floor(r01(rk++) * signPool.length)], sw = Math.min(L / cols * 0.94, 2.6), sh = sw / 4, um = (u0 + u1) / 2, du = sw / 2 / L, yc = yg + 0.02 + sh / 2;
             const sd = 0.16, sc = P(um, yc, sd);
-            if (!signBlocked(sc[0], sc[2], yc, n[0], n[2], curWall)) M.g('signs').quad(P(um - du, yc + sh / 2, sd), P(um + du, yc + sh / 2, sd), P(um + du, yc - sh / 2, sd), P(um - du, yc - sh / 2, sd), CV.signUV(si), white, n);
+            // a sign needs wall above the shop front to sit on, and none of it may lie in a neighbour's wall
+            if (nf > 0 && ![yc, yc - sh / 2 + 0.02, yc + sh / 2 - 0.02].some((yy) => signBlocked(sc[0], sc[2], yy, n[0], n[2], curWall))) M.g('signs').quad(P(um - du, yc + sh / 2, sd), P(um + du, yc + sh / 2, sd), P(um + du, yc - sh / 2, sd), P(um - du, yc - sh / 2, sd), CV.signUV(si), white, n);
           }
         }
         for (let f = 0; f < nf; f++) {
@@ -405,15 +531,18 @@ export function buildCity(D, opts = {}) {
     } else if (b.ri && b.rh) {
       let inner = pairs(b.ri);
       if (area(inner) > 0) inner.reverse();
-      const tex = r01(99) < 0.62 ? 'rooftile' : 'rooftin', rt = tex === 'rooftin' && r01(98) < 0.3 ? [0.62, 0.95, 0.8] : white;
+      const tex = r01(99) < (wood ? 0.2 : 0.62) ? 'rooftile' : 'rooftin', rt = tex === 'rooftin' && r01(98) < 0.3 ? [0.62, 0.95, 0.8] : white;
       try {
         const O = outer.map(v2), I = inner.map(v2), all = O.concat(I), tris = THREE.ShapeUtils.triangulateShape(O, [I]), no = O.length;
         const rg = M.g(tex);
+        const yTop = claimY(top + b.rh, inner);
         tris.forEach((t) => {
-          const q = t.map((k) => [all[k].x, k < no ? top : top + b.rh, all[k].y]);
+          const q = t.map((k) => [all[k].x, k < no ? top : yTop, all[k].y]);
+          // a triangle between three ridge points is part of the flat top: same height, same mapping as the top itself
+          if (t.every((k) => k >= no)) { rg.tri(q[0], q[1], q[2], [q[0][0] / 3, q[0][2] / 3], [q[1][0] / 3, q[1][2] / 3], [q[2][0] / 3, q[2][2] / 3], rt, up); return; }
           rg.tri(q[0], q[1], q[2], [q[0][0] / 3, q[0][2] / 3 + q[0][1] / 3], [q[1][0] / 3, q[1][2] / 3 + q[1][1] / 3], [q[2][0] / 3, q[2][2] / 3 + q[2][1] / 3], rt, upNormal(q));
         });
-        flatPoly(rg, inner.slice().reverse(), [], top + b.rh, rt, up);
+        flatPoly(rg, inner.slice().reverse(), [], yTop, rt, up);
       } catch (e) { flatPoly(M.g('flat'), outer, holes, top, [1.32, 1.36, 1.5], up); }
     } else {
       flatPoly(M.g('flat'), outer, holes, top, top < 5 ? [0.9, 0.92, 1.0] : [1.32, 1.36, 1.5], up);   // snow on flat roofs
@@ -439,7 +568,26 @@ export function buildCity(D, opts = {}) {
     group.add(tg);
   });
   const wires = CV.makeLines(wire, [0.12, 0.12, 0.13]); group.add(wires);
-  return { group, heightAt, waterAt, parkAt, roads, tracks, foot, bounds: { X0, Z0, WX, WZ }, stats: { tiles: tiles.size, tris: Math.round(tris), buildings: built, wallCuts } };
+  return { group, heightAt, waterAt, parkAt, deckAt, roads, tracks, foot, bounds: { X0, Z0, WX, WZ }, stats: { tiles: tiles.size, tris: Math.round(tris), buildings: built, wallCuts } };
+}
+
+// Vanšu tilts (1981): one A-shaped pylon by the Ķīpsala bank, the deck hung from it on fans of stays.
+// GUESS: proportions from memory (pylon about 109 m, main span about 312 m); the stays are single lines.
+function vansuPylon(dk, tileOf, wire) {
+  const [ax, ay, ux, uy, L, Wd] = dk.ax, cx = ax, cz = -ay, dx = ux, dz = -uy, px = -dz, pz = dx;   // d = along the deck (east), p = across
+  const s0 = -L / 2 + 26, bx = cx + dx * s0, bz = cz + dz * s0, half = Math.min(Wd, 30) / 2 + 2.5, H1 = 74, H2 = 109;
+  const g = tileOf(bx, bz).g('flat'), tint = [0.74, 0.74, 0.72];
+  const prism = (a, ra, b, rb) => {   // a tapered square column from point a (half-size ra) to point b (half-size rb)
+    const c = (q, r, i) => [q[0] + (i & 1 ? r : -r) * dx + (i & 2 ? r : -r) * px, q[1], q[2] + (i & 1 ? r : -r) * dz + (i & 2 ? r : -r) * pz];
+    [[0, 1], [1, 3], [3, 2], [2, 0]].forEach(([i, j]) => g.quad(c(b, rb, i), c(b, rb, j), c(a, ra, j), c(a, ra, i), [0, 0, 1, 1], tint));
+  };
+  for (const sgn of [-1, 1]) prism([bx + px * half * sgn, -2.6, bz + pz * half * sgn], 2.4, [bx + px * 2.2 * sgn, H1, bz + pz * 2.2 * sgn], 1.9);
+  prism([bx, H1 - 4, bz], 3.6, [bx, H2, bz], 1.6);
+  for (let i = 0; i < 12; i++) {       // river side fan, then the back stays over Ķīpsala
+    const y = H1 + 2 + i * 2.6, s = s0 + 36 + i * 23; if (s > L / 2 - 6) break;
+    for (const sgn of [-1, 1]) wire.push(bx, y, bz, cx + dx * s + px * 1.2 * sgn, 1.0, cz + dz * s + pz * 1.2 * sgn);
+  }
+  for (let i = 0; i < 6; i++) { const y = H1 + 6 + i * 5, s = s0 - 26 - i * 18; for (const sgn of [-1, 1]) wire.push(bx, y, bz, cx + dx * s + px * 1.2 * sgn, 1.0, cz + dz * s + pz * 1.2 * sgn); }
 }
 
 function upNormal(q) {
