@@ -4,6 +4,10 @@ A browser game in a PS1 / low-poly style, set in Rīga in the 1990s: Old Rīga (
 
 Built with three.js (vendored, no build step).
 
+**▶ Play it in the browser: [artis101.github.io/ps1riga](https://artis101.github.io/ps1riga/)**
+
+Every push to `main` rebuilds and redeploys it (see [.github/workflows/pages.yml](.github/workflows/pages.yml)). The build runs the depth (z-fighting) guard first, so a commit that breaks it is not deployed.
+
 ## Run it
 
 Serve the repository root (the game imports sibling folders by relative path) and open `game/index.html`:
