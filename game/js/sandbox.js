@@ -64,8 +64,9 @@ function makeAudio() {
     o1 = ac.createOscillator(); o1.type = 'sawtooth'; o2 = ac.createOscillator(); o2.type = 'square';
     ef = ac.createBiquadFilter(); ef.type = 'lowpass'; ef.frequency.value = 420; eg = ac.createGain(); eg.gain.value = 0;
     const g2 = ac.createGain(); g2.gain.value = 0.5; o1.connect(ef); o2.connect(g2); g2.connect(ef); ef.connect(eg); eg.connect(master); o1.start(); o2.start();
-    const ns = ac.createBufferSource(); ns.buffer = nb; ns.loop = true; const bf = ac.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = 1500; bf.Q.value = 3;
-    sg = ac.createGain(); sg.gain.value = 0; ns.connect(bf); bf.connect(sg); sg.connect(master); ns.start();
+    const ns = ac.createBufferSource(); ns.buffer = nb; ns.loop = true; const bf = ac.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = 1380; bf.Q.value = 4.8;
+    const sf = ac.createBiquadFilter(); sf.type = 'lowpass'; sf.frequency.value = 2400; sf.Q.value = 0.7;
+    sg = ac.createGain(); sg.gain.value = 0; ns.connect(bf); bf.connect(sf); sf.connect(sg); sg.connect(master); ns.start();
     const h1 = ac.createOscillator(), h2 = ac.createOscillator(); h1.type = h2.type = 'square'; h1.frequency.value = 392; h2.frequency.value = 494;
     const hf = ac.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 1700; hg = ac.createGain(); hg.gain.value = 0;
     h1.connect(hf); h2.connect(hf); hf.connect(hg); hg.connect(master); h1.start(); h2.start();
