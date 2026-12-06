@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>RAF-2203 Latvija, PS1 viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #20242a; overflow: hidden; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; color: #e8e4da; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #ui { position: fixed; top: 10px; left: 10px; background: rgba(16,18,22,0.82); padding: 9px 11px; border: 1px solid #444; max-width: 290px; }
+  #ui h1 { font-size: 13px; margin: 0 0 4px; }
+  #ui p { margin: 0 0 6px; color: #b9b3a6; }
+  button { font: inherit; background: #33383f; color: #e8e4da; border: 1px solid #555; padding: 2px 6px; margin: 2px 2px 2px 0; cursor: pointer; }
+  button.on { background: #5b5446; }
+  #stats { color: #8f8a80; margin-top: 4px; }
+  body.clean #ui { display: none; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "../vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="ui">
+  <h1>RAF-2203 Latvija · Rīga 1990s</h1>
+  <p>Drag to orbit, wheel to zoom. [R] 240p on/off, [D] drive, [A] all liveries, [L] lights, [S] 1976/1987 series.</p>
+  <div id="liveries"></div>
+  <div>
+    <button data-view="34">3/4 front</button><button data-view="side">Side</button><button data-view="rear">Rear 3/4</button><button data-view="street">Street</button>
+  </div>
+  <div id="stats"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { createRAF2203, RAF2203_LIVERIES } from './raf-2203.js';
+
+const q = new URLSearchParams(location.search);
+if (q.get('clean') === '1') document.body.classList.add('clean');
+let lowres = q.get('lowres') !== '0', drive = q.get('drive') === '1', all = q.get('all') === '1';
+let livery = q.get('livery') || 'cherry';
+let series = q.get('series') || null, lightsOn = q.get('lights') === '1';
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, depth: true });
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.BasicShadowMap;   // crisp, Colville
+document.body.appendChild(renderer.domElement);
+
+// light and haze from art-direction/README.md (STYLE tokens)
+const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(lin(0.76, 0.77, 0.74), 10, 170);
+const skyGeo = new THREE.SphereGeometry(300, 16, 8);
+const skyCol = []; const sp = skyGeo.getAttribute('position');
+for (let i = 0; i < sp.count; i++) { const t = Math.max(0, sp.getY(i) / 300); const c = lin(0.86, 0.85, 0.80).lerp(lin(0.40, 0.54, 0.68), Math.pow(t, 0.6)); skyCol.push(c.r, c.g, c.b); }
+skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(skyCol, 3));
+scene.add(new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false })));
+
+scene.add(new THREE.HemisphereLight(lin(0.60, 0.63, 0.68), lin(0.40, 0.37, 0.31), 2.6));
+const sun = new THREE.DirectionalLight(lin(0.62, 0.56, 0.44), 3.2);
+sun.position.set(-0.45, 0.50, 0.74).multiplyScalar(30);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 });
+sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.03;
+scene.add(sun); scene.add(sun.target);
+
+// ground: worn grey asphalt, kerb and pavement, generated
+function groundTex() {
+  const n = 64, d = new Uint8Array(n * n * 4);
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const k = 0.86 + rnd() * 0.12 - ((x * 7 + y * 13) % 29 === 0 ? 0.12 : 0);
+    const i = (y * n + x) * 4; d[i] = 150 * k; d[i + 1] = 148 * k; d[i + 2] = 140 * k; d[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.generateMipmaps = true;
+  t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(40, 40); t.needsUpdate = true; return t;
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshLambertMaterial({ map: groundTex() }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 120), new THREE.MeshLambertMaterial({ color: '#bdb8aa' }));
+kerb.position.set(-2.4, 0.07, 0); kerb.receiveShadow = kerb.castShadow = true; scene.add(kerb);
+const walk = new THREE.Mesh(new THREE.BoxGeometry(4, 0.12, 120), new THREE.MeshLambertMaterial({ color: '#a9a497' }));
+walk.position.set(-4.55, 0.06, 0); walk.receiveShadow = true; scene.add(walk);
+
+// vans
+let vans = [];
+function build() {
+  vans.forEach((v) => scene.remove(v)); vans = [];
+  const keys = all ? Object.keys(RAF2203_LIVERIES) : [livery];
+  keys.forEach((k, i) => {
+    const v = createRAF2203({ livery: k, ...(series ? { series } : {}) });
+    v.position.x = all ? (i - (keys.length - 1) / 2) * 2.9 : 0;
+    scene.add(v); vans.push(v);
+  });
+  const v = vans[0];
+  document.getElementById('stats').textContent = `${v.userData.model} · ${v.userData.triangles} triangles · ${v.userData.dims.length} × ${v.userData.dims.width} × ${v.userData.dims.height} m`;
+  document.querySelectorAll('#liveries button').forEach((b) => b.classList.toggle('on', !all && b.dataset.k === livery));
+}
+const lb = document.getElementById('liveries');
+Object.entries(RAF2203_LIVERIES).forEach(([k, l]) => {
+  const b = document.createElement('button'); b.textContent = l.label; b.dataset.k = k;
+  b.onclick = () => { livery = k; all = false; build(); }; lb.appendChild(b);
+});
+build();
+
+// low-res target + Colville grade (saturation 62 %, lifted blacks, cream whites, 15-bit ordered dither)
+const rt = new THREE.WebGLRenderTarget(4, 4, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthBuffer: true });
+const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms: { tDiffuse: { value: rt.texture }, uRes: { value: new THREE.Vector2() } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform vec2 uRes; varying vec2 vUv;
+    float bayer(vec2 p){ int i = int(mod(p.x,4.0)) + int(mod(p.y,4.0))*4;
+      int m[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return float(m[i])/16.0 - 0.5; }
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0/2.4)) - 0.055, step(vec3(0.0031308), c));
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(vec3(l), c, 0.62);
+      c = mix(vec3(0.115, 0.125, 0.12), vec3(0.965, 0.945, 0.875), clamp(c, 0.0, 1.0));
+      c += mix(vec3(-0.01, 0.0, 0.015), vec3(0.012, 0.004, -0.012), l);       // cool shadows, warm lights
+      vec2 px = floor(vUv * uRes);
+      c += bayer(px) / 32.0;
+      c = floor(c * 31.0 + 0.5) / 31.0;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+  depthTest: false, depthWrite: false,
+}));
+post.frustumCulled = false;
+const postScene = new THREE.Scene(); postScene.add(post);
+const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+const camera = new THREE.PerspectiveCamera(42, 4 / 3, 0.2, 400);
+const views = {
+  '34':   { yaw: -2.45, pitch: 0.16, dist: 9.0, ty: 0.95 },
+  side:   { yaw: -1.5708, pitch: 0.05, dist: 8.5, ty: 0.95 },
+  rear:   { yaw: -0.65, pitch: 0.2, dist: 9.0, ty: 0.95 },
+  street: { yaw: -2.85, pitch: 0.03, dist: 7.5, ty: 1.55 },
+  front:  { yaw: 3.14159, pitch: 0.02, dist: 8.0, ty: 0.95 },
+  back:   { yaw: 0, pitch: 0.02, dist: 8.0, ty: 0.95 },
+};
+const v0 = views[q.get('view')] || views['34'];
+let yaw = +(q.get('yaw') ?? v0.yaw), pitch = +(q.get('pitch') ?? v0.pitch), dist = +(q.get('dist') ?? v0.dist), ty = v0.ty;
+if (all && !q.get('dist')) dist = v0.dist * 1.6;
+document.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => { const v = views[b.dataset.view]; yaw = v.yaw; pitch = v.pitch; dist = all ? v.dist * 1.6 : v.dist; ty = v.ty; });
+
+let drag = null;
+renderer.domElement.addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0]) * 0.006; pitch = Math.max(-0.05, Math.min(1.4, pitch + (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('wheel', (e) => (dist = Math.max(3, Math.min(60, dist * (1 + e.deltaY * 0.001)))));
+addEventListener('keydown', (e) => {
+  if (e.key === 'r') { lowres = !lowres; resize(); }
+  if (e.key === 'd') drive = !drive;
+  if (e.key === 'a') { all = !all; build(); }
+  if (e.key === 'l') lightsOn = !lightsOn;
+  if (e.key === 's') { series = (vans[0].userData.series === '76') ? '87' : '76'; build(); }
+});
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  const H = lowres ? 240 : h, W = Math.round(H * w / h);
+  rt.setSize(W, H); post.material.uniforms.uRes.value.set(W, H);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const timer = new THREE.Timer();
+renderer.setAnimationLoop(() => {
+  timer.update(); const dt = Math.min(0.05, timer.getDelta()), t = timer.getElapsed();
+  for (const v of vans) {
+    if (drive) {
+      v.position.z -= 6 * dt; if (v.position.z < -40) v.position.z = 40;
+      v.userData.wheels.forEach((w) => (w.object.rotation.x -= 6 * dt / w.radius));
+    }
+    const blink = (t * 1.5 % 1) < 0.5;
+    v.userData.setLights(lightsOn ? { head: true, brake: drive ? false : blink, left: blink, reverse: q.get('reverse') === '1' } : {});
+    if (v.userData.beacon) v.userData.beacon.material.emissiveIntensity = (t * 2.5 % 1) < 0.5 ? 1.2 : 0.2;
+  }
+  const c = vans.length === 1 ? vans[0].position : new THREE.Vector3();
+  const tgt = new THREE.Vector3(c.x, ty, c.z);
+  camera.position.set(tgt.x + Math.sin(yaw) * Math.cos(pitch) * dist, tgt.y + Math.sin(pitch) * dist, tgt.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(tgt);
+  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(null); renderer.render(postScene, postCam);
+  window.__frames = (window.__frames || 0) + 1;
+});
+</script>
+</body>
+</html>

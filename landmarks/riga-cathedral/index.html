@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Riga Cathedral — PS1 landmark viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #20242a; overflow: hidden; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #e8e4da; }
+  canvas { display: block; image-rendering: pixelated; }
+  #ui { position: fixed; top: 10px; left: 10px; background: rgba(16,18,22,0.82); padding: 10px 12px; border: 1px solid #444; max-width: 300px; }
+  #ui h1 { font-size: 14px; margin: 0 0 4px; }
+  #ui p { margin: 0 0 8px; color: #b9b3a6; }
+  #ui button { font: inherit; background: #33383f; color: #e8e4da; border: 1px solid #555; padding: 3px 7px; margin: 2px 2px 2px 0; cursor: pointer; }
+  #ui button:hover { background: #454b54; }
+  #ui label { display: block; margin: 3px 0; cursor: pointer; }
+  #stats { color: #8f8a80; margin-top: 6px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/" } }
+</script>
+</head>
+<body>
+<div id="ui">
+  <h1>Rīgas Doms · 1990s</h1>
+  <p>Low-poly Riga Cathedral, all textures generated in code, fitted to the OSM footprint. Drag to orbit, scroll to zoom.</p>
+  <div>
+    <button data-view="square">Doma laukums</button>
+    <button data-view="aerial">Aerial</button>
+    <button data-view="west">West</button>
+    <button data-view="east">Apse</button>
+    <button data-view="tower">Spire</button>
+  </div>
+  <label><input type="checkbox" id="ps1" checked> PS1 look (240p, wobble, affine)</label>
+  <label><input type="checkbox" id="outline"> Show OSM footprint</label>
+  <label><input type="checkbox" id="spin"> Auto-rotate</label>
+  <div id="stats"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { createRigaCathedral } from './riga-cathedral.js';
+import { applyPS1ToObject, PS1, PS1Output } from './ps1.js';
+
+const params = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const sky = new THREE.Color(0x9aa4ad);              // overcast Baltic sky
+scene.background = sky;
+scene.fog = new THREE.Fog(sky, 120, 420);
+
+scene.add(new THREE.HemisphereLight(0xc8d2dc, 0x4a4036, 1.6));
+const sun = new THREE.DirectionalLight(0xfff0d8, 1.9);
+sun.position.set(60, 70, 50);                       // low southern sun
+scene.add(sun);
+
+// Cobbled square (generated texture)
+function cobbles() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#4a4640'; x.fillRect(0, 0, 64, 64);
+  let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) {
+    const v = 90 + r() * 50;
+    x.fillStyle = `rgb(${v},${v * 0.95},${v * 0.88})`;
+    x.fillRect(i * 8 + (j % 2) * 4 + 1, j * 8 + 1, 6, 6);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(150, 150);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter; t.anisotropy = 4;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600, 60, 60), new THREE.MeshLambertMaterial({ map: cobbles() }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const doms = createRigaCathedral();
+scene.add(doms);
+applyPS1ToObject(scene);
+
+// OSM footprint overlay
+const fp = doms.userData.footprint.map(([x, z]) => new THREE.Vector3(x, 0.15, z));
+const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(fp), new THREE.LineBasicMaterial({ color: 0xff3020 }));
+outline.visible = false;
+scene.add(outline);
+
+let tris = 0, draws = 0;
+doms.traverse((o) => { if (o.isMesh) { tris += o.geometry.attributes.position.count / 3; draws++; } });
+document.getElementById('stats').textContent = `${tris} triangles · ${draws} draw calls · ${doms.userData.height} m tall`;
+
+const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 1500);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.495;
+
+const VIEWS = {
+  square: { pos: [28, 1.7, -78], at: [-5, 26, 0] },      // standing on Doma laukums, north side
+  aerial: { pos: [-95, 75, -105], at: [0, 18, 0] },
+  west:   { pos: [-120, 6, 20], at: [-30, 38, 0] },
+  east:   { pos: [105, 12, 45], at: [25, 16, 0] },
+  tower:  { pos: [-60, 62, -38], at: [-32, 72, 0] },
+};
+// presets are written in the church's axis frame; turn them like the model
+const axis = new THREE.Vector3(0, 1, 0), rot = doms.userData.axisRotationY;
+function setView(name) {
+  const v = VIEWS[name] || VIEWS.square;
+  camera.position.set(...v.pos).applyAxisAngle(axis, rot);
+  controls.target.set(...v.at).applyAxisAngle(axis, rot);
+  controls.update();
+}
+document.querySelectorAll('[data-view]').forEach((b) => b.onclick = () => setView(b.dataset.view));
+setView(params.get('view') || 'square');
+
+const out = new PS1Output(renderer, 240);
+const ps1 = document.getElementById('ps1');
+const setPS1 = (on) => { PS1.uPS1Snap.value = on ? 1 : 0; PS1.uPS1Affine.value = on ? 1 : 0; };
+ps1.checked = params.get('ps1') !== '0';
+ps1.onchange = () => setPS1(ps1.checked);
+setPS1(ps1.checked);
+const ol = document.getElementById('outline');
+ol.checked = params.get('outline') === '1'; outline.visible = ol.checked;
+ol.onchange = () => (outline.visible = ol.checked);
+document.getElementById('spin').onchange = (e) => (controls.autoRotate = e.target.checked);
+if (params.get('ui') === '0') document.getElementById('ui').style.display = 'none';
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  out.setSize(w, h);
+}
+addEventListener('resize', resize); resize();
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  if (ps1.checked) out.render(scene, camera); else renderer.render(scene, camera);
+  window.__frames = (window.__frames || 0) + 1;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Moskvich-412 (IZh-412IE-028) · PS1 viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #c4c6c0; overflow: hidden; font: 12px monospace; color: #222; }
+  canvas { width: 100vw; height: 100vh; display: block; image-rendering: pixelated; }
+  #hud { position: fixed; left: 8px; top: 8px; background: #f2efe4cc; padding: 6px 8px; line-height: 1.5; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "../vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="hud">Moskvich-412 · IZh-412IE-028 · <span id="tris"></span> triangles<br>
+drag: orbit · wheel: zoom · [1-7] paint <span id="paint"></span> · [K] roof rack · [S] spin · [R] 240p <span id="lr">on</span> · [P] Colville post <span id="pp">on</span></div>
+<script type="module">
+import * as THREE from 'three';
+import { createMoskvich412, PAINTS } from './moskvich412.js';
+
+const q = new URLSearchParams(location.search);
+let lowres = q.get('lowres') !== '0', post = q.get('post') !== '0', spin = q.get('spin') === '1';
+let rack = q.get('rack') === '1', paintKeys = Object.keys(PAINTS), paint = q.get('color') || 'skyBlue';
+if (q.has('hud') && q.get('hud') === '0') document.getElementById('hud').style.display = 'none';
+
+// ---- renderer: 24-bit depth, near plane 0.2 m (project rule: no z-fighting)
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, depth: true });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.BasicShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+const fogC = lin(0.76, 0.77, 0.74);
+scene.background = fogC; scene.fog = new THREE.Fog(fogC, 10, 170);
+const camera = new THREE.PerspectiveCamera(42, 4 / 3, 0.2, 300);
+
+// ---- Colville light: high even cool ambient + one pale, low straw sun; shadows crisp but never black
+scene.add(new THREE.HemisphereLight(lin(0.62, 0.65, 0.70), lin(0.34, 0.32, 0.28), 2.4));
+const sun = new THREE.DirectionalLight(lin(0.62, 0.56, 0.44), 2.6);
+sun.position.set(-0.45, 0.50, 0.74).multiplyScalar(20);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 50 });
+sun.shadow.bias = -0.002;
+scene.add(sun);
+
+// ---- ground: grey Riga asphalt with a dusting of snow, procedural
+function groundTex() {
+  const n = 64, d = new Uint8Array(n * n * 4); let s = 7;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n * n; i++) {
+    const k = 0.86 + r() * 0.14, snow = r() < 0.05 ? 1.22 : 1;
+    d[i * 4] = 150 * k * snow; d[i * 4 + 1] = 150 * k * snow; d[i * 4 + 2] = 144 * k * snow; d[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.generateMipmaps = true;
+  t.repeat.set(30, 30); t.needsUpdate = true; return t;
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshLambertMaterial({ map: groundTex() }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+
+let car;
+function build() {
+  if (car) scene.remove(car);
+  car = createMoskvich412({ color: paint, roofRack: rack });
+  scene.add(car);
+  document.getElementById('tris').textContent = car.userData.triangles;
+  document.getElementById('paint').textContent = paint;
+}
+build();
+
+// ---- Colville post pass: render at 240 lines, then saturation 62%, lifted blacks, cream whites,
+//      fixed stipple, 15-bit colour with a 4x4 ordered dither. No vertex snapping, no affine warp.
+const rt = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: true, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+const postMat = new THREE.ShaderMaterial({
+  uniforms: { tDiffuse: { value: rt.texture }, uOn: { value: 1 }, uRes: { value: new THREE.Vector2(4, 4) } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float uOn; uniform vec2 uRes; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;               // linear light from the render target
+      c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));   // to sRGB
+      if (uOn > 0.5) {
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        c = mix(vec3(l), c, 0.62);
+        c = mix(vec3(0.115, 0.125, 0.12), vec3(0.965, 0.945, 0.875), c);
+        c += (l < 0.45 ? vec3(-0.01, 0.0, 0.015) : vec3(0.012, 0.006, -0.01));
+        vec2 px = floor(vUv * uRes);
+        c *= 1.0 + (h(px) - 0.5) * 0.05;                     // fixed stipple, does not animate
+        const mat4 bayer = mat4(0.,8.,2.,10., 12.,4.,14.,6., 3.,11.,1.,9., 15.,7.,13.,5.);
+        ivec2 p = ivec2(mod(px, 4.0));
+        c = floor((c + (bayer[p.x][p.y] / 16.0 - 0.5) / 31.0) * 31.0 + 0.5) / 31.0;
+      }
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+  depthTest: false, depthWrite: false,
+});
+const postScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
+
+// ---- orbit camera
+const target = new THREE.Vector3(0, 0.62, 0);
+let yaw = Number(q.get('yaw') ?? -2.35), pitch = Number(q.get('pitch') ?? 0.16), dist = Number(q.get('dist') ?? 7.2);
+let drag = null;
+addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0]) * 0.006; pitch = Math.max(-0.05, Math.min(1.45, pitch + (e.clientY - drag[1]) * 0.005));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('wheel', (e) => (dist = Math.max(2.5, Math.min(40, dist * (1 + e.deltaY * 0.001)))));
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k >= '1' && k <= String(paintKeys.length)) { paint = paintKeys[Number(k) - 1]; build(); }
+  if (k === 'k') { rack = !rack; build(); }
+  if (k === 's') spin = !spin;
+  if (k === 'r') { lowres = !lowres; document.getElementById('lr').textContent = lowres ? 'on' : 'off'; resize(); }
+  if (k === 'p') { post = !post; document.getElementById('pp').textContent = post ? 'on' : 'off'; }
+});
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+  const lh = lowres ? 240 : h, lw = Math.round(lh * w / h);
+  rt.setSize(lw, lh); postMat.uniforms.uRes.value.set(lw, lh);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+let last = performance.now();
+renderer.setAnimationLoop((t) => {
+  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  if (spin) yaw += dt * 0.35;
+  camera.position.set(target.x + Math.sin(yaw) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(target);
+  postMat.uniforms.uOn.value = post ? 1 : 0;
+  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(null); renderer.render(postScene, postCam);
+  window.__frames = (window.__frames || 0) + 1;
+});
+</script>
+</body>
+</html>

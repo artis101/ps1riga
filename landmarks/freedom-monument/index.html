@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brīvības piemineklis (Freedom Monument), Rīga 1994 — viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d1f1e; overflow: hidden; font: 12px "Courier New", monospace; color: #f1ecd9; }
+  canvas { width: 100vw; height: 100vh; display: block; image-rendering: pixelated; }
+  #hud { position: fixed; left: 10px; top: 8px; text-shadow: 1px 1px 0 #1d1f1e; line-height: 1.5; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "../../game/vendor/three.module.js", "three/addons/": "../riga-cathedral/vendor/" } }
+</script>
+</head>
+<body>
+<div id="hud">Brīvības piemineklis · 1935 · as in 1994<br>drag: orbit · wheel: zoom · [L] 240 lines <span id="lr">on</span> · ?view=front|back|side|milda|aerial</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { createFreedomMonument } from './freedom-monument.js';
+
+const Q = new URLSearchParams(location.search);
+let low = Q.get('lowres') !== '0';
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const sky = new THREE.Color().setRGB(0.80, 0.80, 0.76, THREE.SRGBColorSpace);
+scene.background = sky; scene.fog = new THREE.Fog(sky, 40, 260);
+// art-direction light: high cool ambient + low pale-straw sun (STYLE.sunDir in the map frame)
+scene.add(new THREE.HemisphereLight(new THREE.Color().setRGB(0.66, 0.69, 0.74, THREE.SRGBColorSpace), new THREE.Color().setRGB(0.46, 0.44, 0.40, THREE.SRGBColorSpace), 2.6));
+const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(0.95, 0.86, 0.68, THREE.SRGBColorSpace), 1.5);
+sun.position.set(-45, 50, 74); scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(0.62, 0.64, 0.58, THREE.SRGBColorSpace) }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+
+const mon = createFreedomMonument();
+mon.position.set(0, 0, 0);   // viewer: monument at the origin (in the game it goes to userData.mapPosition)
+scene.add(mon);
+console.log('tris', mon.userData.tris);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.3, 600);
+const controls = new OrbitControls(camera, renderer.domElement);
+// views given in the monument's own frame (front = -Z), turned with the model
+const inner = mon.userData.inner, V = {
+  front: [[0, 7, -48], [0, 18, 0]], back: [[0, 9, 46], [0, 16, 0]], side: [[44, 8, -6], [0, 16, 0]],
+  milda: [[-6, 34, -16], [0, 38, 0]], aerial: [[-40, 60, -70], [0, 8, 0]], guard: [[-6, 2.5, -20], [0, 4.5, -5]],
+  base: [[14, 6, -22], [0, 8, 0]],
+};
+const vv = V[Q.get('view')] || V.front;
+const w = (p) => new THREE.Vector3(...p).applyEuler(inner.rotation);
+camera.position.copy(w(vv[0])); controls.target.copy(w(vv[1])); controls.update();
+
+function resize() {
+  const a = innerWidth / innerHeight, h = low ? 240 : innerHeight;
+  renderer.setPixelRatio(1); renderer.setSize(Math.round(h * a), h, false);
+  camera.aspect = a; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+addEventListener('keydown', (e) => { if (e.code === 'KeyL') { low = !low; document.getElementById('lr').textContent = low ? 'on' : 'off'; resize(); } });
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>

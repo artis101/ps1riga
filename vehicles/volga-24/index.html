@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>GAZ-24 Volga — PS1 vehicle viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #20242a; overflow: hidden; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #e8e4da; }
+  canvas { display: block; image-rendering: pixelated; }
+  #ui { position: fixed; top: 10px; left: 10px; background: rgba(16,18,22,0.82); padding: 10px 12px; border: 1px solid #444; max-width: 310px; }
+  #ui h1 { font-size: 14px; margin: 0 0 4px; }
+  #ui p { margin: 0 0 8px; color: #b9b3a6; }
+  #ui button { font: inherit; background: #33383f; color: #e8e4da; border: 1px solid #555; padding: 3px 7px; margin: 2px 2px 2px 0; cursor: pointer; }
+  #ui button:hover { background: #454b54; }
+  #ui button.on { background: #5a5030; border-color: #a08c50; }
+  #ui label { display: block; margin: 3px 0; cursor: pointer; }
+  #stats { color: #8f8a80; margin-top: 6px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/" } }
+</script>
+</head>
+<body>
+<div id="ui">
+  <h1>GAZ-24 Volga · Rīga 1994</h1>
+  <p>Low-poly Volga, every texture generated in code. Drag to orbit, scroll to zoom.</p>
+  <div id="paints"></div>
+  <div>
+    <button data-view="front">Front ¾</button>
+    <button data-view="rear">Rear ¾</button>
+    <button data-view="side">Side</button>
+    <button data-view="street">Street</button>
+    <button data-view="top">Top</button>
+  </div>
+  <label><input type="checkbox" id="lineup"> Line-up (all paints + taxi)</label>
+  <label><input type="checkbox" id="mascot"> GAZ-21 style deer mascot</label>
+  <label><input type="checkbox" id="ps1" checked> PS1 look (240p, 15-bit dither)</label>
+  <label><input type="checkbox" id="spin"> Auto-rotate</label>
+  <label><input type="checkbox" id="drive"> Roll wheels</label>
+  <div id="stats"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { createVolga24, VOLGA24_PAINTS } from './volga24.js';
+
+const params = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+document.body.appendChild(renderer.domElement);
+
+// ---- Colville daylight, from art-direction STYLE tokens ----
+const scene = new THREE.Scene();
+const fog = new THREE.Color().setRGB(0.76, 0.77, 0.74);
+scene.background = new THREE.Color().setRGB(0.80, 0.81, 0.78);
+scene.fog = new THREE.Fog(fog, 10, 170);
+scene.add(new THREE.HemisphereLight(new THREE.Color().setRGB(0.62, 0.65, 0.70), new THREE.Color().setRGB(0.46, 0.44, 0.40), 2.1));
+const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(0.62, 0.56, 0.44), 2.6);
+sun.position.set(-0.45, 0.50, 0.74).multiplyScalar(50);
+scene.add(sun);
+
+// ---- ground: asphalt road, granite kerb, snowy pavement (all generated) ----
+function groundTex(base, spread, cell, seed, lines) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  let s = seed; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let j = 0; j < 64; j += cell) for (let i = 0; i < 64; i += cell) {
+    const v = 1 + (r() - 0.5) * spread;
+    x.fillStyle = `rgb(${base[0] * v | 0},${base[1] * v | 0},${base[2] * v | 0})`; x.fillRect(i, j, cell, cell);
+  }
+  if (lines) { x.fillStyle = 'rgba(0,0,0,0.12)'; for (let j = 0; j < 64; j += 16) x.fillRect(0, j, 64, 1); for (let i = 0; i < 64; i += 16) x.fillRect(i + (i % 32 ? 0 : 0), 0, 1, 64); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter;
+  return t;
+}
+function slab(w, d, y, x, z, tex, rep) {
+  const t = tex.clone(); t.repeat.set(w / rep, d / rep); t.needsUpdate = true;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({ map: t }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); scene.add(m); return m;
+}
+const asphalt = groundTex([112, 112, 108], 0.16, 2, 11);
+const pave = groundTex([200, 200, 196], 0.08, 4, 5, true);
+slab(12, 120, 0, 0, 0, asphalt, 4);                         // road, x -6..6
+slab(5, 120, 0.14, 8.5, 0, pave, 3);                        // pavement east
+slab(5, 120, 0.14, -8.5, 0, pave, 3);                       // pavement west
+for (const sx of [-1, 1]) {                                 // granite kerbs (vertical face, no coplanar strips)
+  const k = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.15, 120), new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(0.55, 0.55, 0.53) }));
+  k.position.set(sx * 6.1, 0.075, 0); scene.add(k);
+}
+// lane line, raised 1.5 cm
+const lane = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 120), new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(0.85, 0.84, 0.78) }));
+lane.rotation.x = -Math.PI / 2; lane.position.y = 0.015; scene.add(lane);
+
+// ---- the cars ----
+const carRoot = new THREE.Group(); scene.add(carRoot);
+let current = { variant: params.get('variant') || 'sedan', color: params.get('color') || null };
+let cars = [];
+function build() {
+  carRoot.clear(); cars = [];
+  const deer = document.getElementById('mascot').checked ? 'mascot' : false;
+  if (document.getElementById('lineup').checked) {
+    const list = ['ivory', 'white', 'black', 'blue', 'green', 'cherry', 'grey'].map((c) => ({ color: c })).concat([{ variant: 'taxi' }]);
+    list.forEach((o, i) => {
+      const c = createVolga24({ ...o, deer, seed: 30 + i, plate: o.variant === 'taxi' ? 'TX 0417' : ['AB 2471', 'RG 1950', 'LV 0094', 'AE 3318', 'DA 7012', 'KM 4486', 'AZ 0631'][i] });
+      c.position.set(-3.6, 0, (i - 3.5) * 5.6);
+      carRoot.add(c); cars.push(c);
+    });
+  } else {
+    const c = createVolga24({ variant: current.variant, color: current.color || undefined, deer });
+    c.position.set(-3.0, 0, 0);
+    carRoot.add(c); cars.push(c);
+  }
+  let tris = 0, draws = 0;
+  cars[0].traverse((o) => { if (o.isMesh) { tris += o.geometry.index.count / 3; draws++; } });
+  const d = cars[0].userData.dims;
+  document.getElementById('stats').textContent = `${tris} tris · ${draws} draw calls per car · ${d.length} × ${d.width} × ${d.height} m`;
+}
+const paints = document.getElementById('paints');
+for (const name of [...Object.keys(VOLGA24_PAINTS).filter((k) => k !== 'taxi'), 'taxi']) {
+  const b = document.createElement('button'); b.textContent = name;
+  b.onclick = () => { current = name === 'taxi' ? { variant: 'taxi', color: null } : { variant: 'sedan', color: name }; build(); mark(); };
+  b.dataset.paint = name; paints.appendChild(b);
+}
+function mark() { paints.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.paint === (current.variant === 'taxi' ? 'taxi' : (current.color || 'ivory')))); }
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.2, 400);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.495;
+const VIEWS = {
+  front:  { pos: [0.2, 1.55, -5.4], at: [-3.0, 0.7, -0.4] },
+  rear:   { pos: [0.0, 1.6, 5.2], at: [-3.0, 0.7, 0.4] },
+  side:   { pos: [5.5, 0.85, 0], at: [-3.0, 0.75, 0], fov: 32 },
+  street: { pos: [3.2, 1.65, -7.0], at: [-3.0, 0.8, 0.8] },
+  top:    { pos: [1.0, 7.5, -3.0], at: [-3.0, 0.4, 0] },
+  lineup: { pos: [2.6, 1.9, -21.5], at: [-3.6, 0.7, -9] },
+};
+function setView(name) {
+  const v = VIEWS[name] || VIEWS.front;
+  camera.fov = v.fov || 50; camera.updateProjectionMatrix();
+  camera.position.set(...v.pos); controls.target.set(...v.at); controls.update();
+}
+document.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+
+// ---- PS1 + Colville output: 240 lines, grade, 15-bit colour, 4x4 ordered dither ----
+class Output {
+  constructor(r, h) {
+    this.r = r; this.h = h;
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthBuffer: true });
+    this.q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: { t: { value: this.rt.texture }, res: { value: new THREE.Vector2() } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `uniform sampler2D t; uniform vec2 res; varying vec2 vUv;
+        float bayer(vec2 p){ int x=int(mod(p.x,4.0)), y=int(mod(p.y,4.0)); int m[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return float(m[x+y*4])/16.0-0.5; }
+        void main(){
+          vec3 c = texture2D(t, vUv).rgb;
+          c = mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0/2.4)) - 0.055, step(vec3(0.0031308), c));
+          float l = dot(c, vec3(0.299, 0.587, 0.114));
+          c = mix(vec3(l), c, 0.62);                                   // tempera saturation
+          c = mix(vec3(0.115, 0.125, 0.12), vec3(0.965, 0.945, 0.875), c); // lifted blacks, cream whites
+          vec2 px = floor(vUv * res);
+          c += bayer(px) / 31.0;
+          c = floor(c * 31.0 + 0.5) / 31.0;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+      depthTest: false, depthWrite: false,
+    }));
+    this.q.frustumCulled = false; this.s = new THREE.Scene(); this.s.add(this.q);
+    this.c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  }
+  setSize(w, h) { const H = this.h, W = Math.round(H * w / h); this.rt.setSize(W, H); this.q.material.uniforms.res.value.set(W, H); }
+  render(scene, cam) { this.r.setRenderTarget(this.rt); this.r.render(scene, cam); this.r.setRenderTarget(null); this.r.render(this.s, this.c); }
+}
+const out = new Output(renderer, 240);
+
+const ps1 = document.getElementById('ps1');
+ps1.checked = params.get('ps1') !== '0';
+const lineup = document.getElementById('lineup');
+lineup.checked = params.get('lineup') === '1';
+lineup.onchange = () => { build(); setView(lineup.checked ? 'lineup' : 'front'); };
+const mascot = document.getElementById('mascot');
+mascot.checked = params.get('deer') === 'mascot';
+mascot.onchange = build;
+document.getElementById('spin').onchange = (e) => (controls.autoRotate = e.target.checked);
+if (params.get('ui') === '0') document.getElementById('ui').style.display = 'none';
+build(); mark();
+setView(params.get('view') || (lineup.checked ? 'lineup' : 'front'));
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); out.setSize(w, h);
+}
+addEventListener('resize', resize); resize();
+
+let last = performance.now();
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (document.getElementById('drive').checked) for (const c of cars) for (const w of c.userData.wheels) {
+    w.object.rotation.x -= dt * 4 / w.radius;
+    if (w.front) w.pivot.rotation.y = Math.sin(now / 900) * 0.3;
+  }
+  controls.update();
+  if (ps1.checked) out.render(scene, camera); else renderer.render(scene, camera);
+  window.__frames = (window.__frames || 0) + 1;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>House of the Blackheads – PS1 viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 12px monospace; color: #ddd; }
+  canvas { width: 100vw; height: 100vh; image-rendering: pixelated; display: block; }
+  #ui { position: fixed; left: 8px; top: 8px; background: #000a; padding: 6px 8px; }
+  #ui button { font: inherit; margin: 2px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="ui">
+  House of the Blackheads (rebuilt 1999) · drag to orbit<br>
+  <button data-view="square">From square</button>
+  <button data-view="close">Facade close-up</button>
+  <button data-view="air">Aerial</button>
+  <button id="res">Res: 320x240</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createHouseOfBlackheads, createTownHallSquareSurroundings, setPS1Resolution, PLACEMENT } from './houseOfBlackheads.js';
+
+const params = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+document.body.appendChild(renderer.domElement);
+let RES = [320, 240];
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#8fa3b3');            // overcast Baltic sky
+scene.fog = new THREE.Fog('#8fa3b3', 60, 220);
+scene.add(new THREE.HemisphereLight('#dfe8f0', '#5a5048', 1.6));
+const sun = new THREE.DirectionalLight('#fff1dc', 1.8);
+sun.position.set(-60, 80, 30);                              // afternoon light from the west
+scene.add(sun);
+
+// The module is world-aligned (north = -Z). The viewer keeps it at the origin;
+// in the game place both groups at PLACEMENT.position.
+const house = createHouseOfBlackheads();
+const square = createTownHallSquareSurroundings();
+scene.add(house, square);
+
+// facade normal in world space, for camera presets
+const n = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), PLACEMENT.rotationY);
+const camera = new THREE.PerspectiveCamera(55, 4 / 3, 0.5, 600);
+const controls = new OrbitControls(camera, renderer.domElement);
+
+const views = {
+  square: () => { camera.position.copy(n.clone().multiplyScalar(48)).add(new THREE.Vector3(0, 1.7, 0)).add(new THREE.Vector3(n.z, 0, -n.x).multiplyScalar(8)); controls.target.set(0, 11, 0).addScaledVector(n, 12); },
+  close: () => { camera.position.copy(n.clone().multiplyScalar(28)).add(new THREE.Vector3(0, 8, 0)).add(new THREE.Vector3(n.z, 0, -n.x).multiplyScalar(4)); controls.target.set(0, 14, 0).addScaledVector(n, 12).add(new THREE.Vector3(n.z, 0, -n.x).multiplyScalar(4)); },
+  air: () => { camera.position.copy(n.clone().multiplyScalar(45)).add(new THREE.Vector3(-n.z * 30, 40, n.x * 30)); controls.target.set(0, 8, 0); },
+  back: () => { camera.position.copy(n.clone().multiplyScalar(-45)).add(new THREE.Vector3(n.z * 25, 25, -n.x * 25)); controls.target.set(0, 8, 0); },
+};
+function setView(v) { (views[v] || views.square)(); controls.update(); }
+for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => setView(b.dataset.view);
+document.getElementById('res').onclick = (e) => {
+  RES = RES[0] === 320 ? [640, 480] : [320, 240];
+  e.target.textContent = `Res: ${RES[0]}x${RES[1]}`;
+  resize();
+};
+
+function resize() {
+  renderer.setPixelRatio(1);
+  renderer.setSize(RES[0], RES[1], false);
+  setPS1Resolution(RES[0], RES[1]);
+  camera.aspect = RES[0] / RES[1];
+  camera.updateProjectionMatrix();
+}
+resize();
+setView(params.get('view') || 'square');
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+window.__ready = true;
+</script>
+</body>
+</html>

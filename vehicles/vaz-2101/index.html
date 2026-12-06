@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VAZ-2101 Zhiguli · PS1 viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #c4c5bd; overflow: hidden; font: 12px monospace; color: #2b2b28; }
+  canvas { width: 100vw; height: 100vh; display: block; image-rendering: pixelated; }
+  #hud { position: fixed; left: 8px; top: 8px; background: #f1ede0cc; padding: 6px 8px; line-height: 1.5; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "../vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="hud">VAZ-2101 Zhiguli · <span id="tris"></span> triangles<br>
+drag: orbit · wheel: zoom · [C] colour <span id="col"></span> · [P] Colville grade <span id="ps1">on</span> · [R] 240p <span id="lr">on</span> · [W] roll wheels</div>
+<script type="module">
+import * as THREE from 'three';
+import { createVaz2101, VAZ2101_COLOURS } from './vaz2101.js';
+
+const params = new URLSearchParams(location.search);
+let grade = params.get('ps1') !== '0', lowres = params.get('lowres') !== '0', roll = false;
+const colours = Object.keys(VAZ2101_COLOURS);
+let ci = Math.max(0, colours.indexOf(params.get('colour') || 'beige'));
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, depth: true });
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+// Colville tokens from art-direction/colville-ps1.js (STYLE), linear RGB
+const FOG = new THREE.Color(0.76, 0.77, 0.74);
+scene.background = FOG;
+scene.fog = new THREE.Fog(FOG, 10, 170);
+const camera = new THREE.PerspectiveCamera(42, 4 / 3, 0.2, 300);   // near >= 0.2 m (no z-fighting rule)
+
+scene.add(new THREE.AmbientLight(new THREE.Color(0.60, 0.63, 0.68), 2.6));
+scene.add(new THREE.HemisphereLight(new THREE.Color(0.0, 0.0, 0.0), new THREE.Color(0.10, 0.09, 0.07), 2.0)); // ground bounce
+const sun = new THREE.DirectionalLight(new THREE.Color(0.62, 0.56, 0.44), 3.4);
+sun.position.set(-0.45, 0.50, 0.74).multiplyScalar(20);                  // towards the low winter-afternoon sun
+scene.add(sun);
+
+const car = createVaz2101({ colour: colours[ci] });
+scene.add(car);
+if (params.get('lineup') === '1') {      // all paint colours parked nose to tail along the kerb
+  colours.forEach((c, i) => { if (i === ci) return; const o = createVaz2101({ colour: c }); o.position.z = (i - ci) * 4.9; scene.add(o); });
+}
+document.getElementById('tris').textContent = car.userData.triangles;
+document.getElementById('col').textContent = colours[ci];
+
+// ---- ground: worn asphalt with a cobble verge, split into separate tiles (never coplanar)
+function tex(n, fn, rep) {
+  const d = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const c = fn(x, y), i = (y * n + x) * 4; d[i] = c[0] & 0xf8; d[i + 1] = c[1] & 0xf8; d[i + 2] = c[2] & 0xf8; d[i + 3] = 255; }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.generateMipmaps = true; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+}
+const h = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5; return s - Math.floor(s); };
+const asphalt = tex(32, (x, y) => { const v = 150 + h(x, y) * 26 - (h(x >> 2, y >> 2) > 0.85 ? 18 : 0); return [v, v + 2, v - 2]; }, 30);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.MeshLambertMaterial({ map: asphalt, color: new THREE.Color(0.86, 0.86, 0.82) }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const snow = new THREE.Mesh(new THREE.PlaneGeometry(3, 90), new THREE.MeshLambertMaterial({ color: new THREE.Color(0.95, 0.96, 0.99) }));
+snow.rotation.x = -Math.PI / 2; snow.position.set(2.8, 0.121, 0);   // pavement with old snow, right of the car
+scene.add(snow);
+const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, 90), new THREE.MeshLambertMaterial({ color: new THREE.Color(0.78, 0.78, 0.76) }));
+kerb.position.set(1.15, 0.06, 0);
+scene.add(kerb);
+// parked on the right, against the kerb (Riga drives on the right)
+
+// ---- post: 240-line target, Colville grade, static stipple, 15-bit colour with a 4x4 ordered dither (POST_FS from the shared module)
+const rt = new THREE.WebGLRenderTarget(320, 240, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+rt.depthTexture = new THREE.DepthTexture(320, 240); rt.depthTexture.type = THREE.UnsignedIntType;   // 24-bit+ depth
+const uRes = { value: new THREE.Vector2(320, 240) }, uOn = { value: 1 };
+const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms: { tD: { value: rt.texture }, uRes, uOn },
+  depthTest: false, depthWrite: false,
+  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
+  fragmentShader: `precision mediump float;uniform sampler2D tD;uniform vec2 uRes;uniform float uOn;varying vec2 vUv;
+  float b2(vec2 a){a=floor(a);return fract(a.x/2.0+a.y*a.y*0.75);}
+  float b4(vec2 a){return b2(0.5*a)*0.25+b2(a);}
+  float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+  void main(){
+    vec3 c=pow(clamp(texture2D(tD,vUv).rgb,0.0,1.0),vec3(1.0/2.2));   // linear -> display
+    vec2 px=floor(vUv*uRes);
+    float l=dot(c,vec3(0.299,0.587,0.114));
+    vec3 g=mix(vec3(l),c,0.62);
+    g=mix(vec3(0.115,0.125,0.12),vec3(0.965,0.945,0.875),g);
+    g*=mix(vec3(0.93,0.99,1.04),vec3(1.03,1.0,0.94),smoothstep(0.2,0.8,l));
+    g=g*g*(3.0-2.0*g)*0.35+g*0.65;
+    g+=(hash(px)-0.5)*0.06*(1.0-abs(l*2.0-1.0)*0.6);
+    c=mix(c,g,uOn);
+    float lv=mix(255.0,31.0,uOn);
+    c=floor(clamp(c,0.0,1.0)*lv+mix(0.5,b4(px),uOn))/lv;
+    gl_FragColor=vec4(c,1.0);
+  }`,
+}));
+post.frustumCulled = false;
+const postScene = new THREE.Scene(); postScene.add(post);
+const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+// ---- orbit camera
+const target = new THREE.Vector3(0, Number(params.get('ty') ?? 0.65), Number(params.get('tz') ?? 0));
+let yaw = Number(params.get('yaw') ?? -2.35), pitch = Number(params.get('pitch') ?? 0.22), dist = Number(params.get('dist') ?? 6.5);
+let drag = null;
+addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0]) * 0.006; pitch = Math.max(-0.05, Math.min(1.45, pitch + (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('wheel', (e) => (dist = Math.max(2.5, Math.min(40, dist * (1 + e.deltaY * 0.001)))));
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'c') { ci = (ci + 1) % colours.length; car.userData.setColour(colours[ci]); document.getElementById('col').textContent = colours[ci]; }
+  if (k === 'p') { grade = !grade; document.getElementById('ps1').textContent = grade ? 'on' : 'off'; }
+  if (k === 'r') { lowres = !lowres; document.getElementById('lr').textContent = lowres ? 'on' : 'off'; resize(); }
+  if (k === 'w') roll = !roll;
+});
+function resize() {
+  const w = innerWidth, hh = innerHeight;
+  const lh = lowres ? 240 : hh, lw = Math.round(lh * w / hh);
+  renderer.setPixelRatio(1); renderer.setSize(w, hh, false);
+  rt.setSize(lw, lh); uRes.value.set(lw, lh);
+  camera.aspect = w / hh; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+renderer.setAnimationLoop(() => {
+  uOn.value = grade ? 1 : 0;
+  if (roll) for (const wh of car.userData.wheels) wh.object.rotation.x -= 0.08;
+  camera.position.set(target.x + Math.sin(yaw) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(target);
+  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(null); renderer.render(postScene, postCam);
+  window.__frames = (window.__frames || 0) + 1;
+});
+</script>
+</body>
+</html>

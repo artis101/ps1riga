@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UAZ-469 · Rīga 1994 · PS1 viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #c2c4bd; overflow: hidden; font: 12px monospace; color: #2b2d28; }
+  canvas { width: 100vw; height: 100vh; display: block; image-rendering: pixelated; }
+  #hud { position: fixed; left: 8px; top: 8px; background: #e8e4d6cc; padding: 6px 8px; line-height: 1.5; }
+  #hud.hide { display: none; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "../vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="hud">UAZ-469 · <span id="tris"></span> triangles<br>
+drag: orbit · wheel: zoom · [1] army [2] pale · [D] drive <span id="drv">off</span><br>
+[R] 240p <span id="lr">on</span> · [G] Colville grade <span id="gr">on</span> · [H] hide this</div>
+<script type="module">
+import * as THREE from 'three';
+import { createUAZ469 } from './uaz469.js';
+
+const Q = new URLSearchParams(location.search);
+let lowres = Q.get('lowres') !== '0', grade = Q.get('grade') !== '0', drive = Q.get('drive') === '1';
+if (Q.get('hud') === '0') document.getElementById('hud').classList.add('hide');
+
+// ---- shared Colville tokens (art-direction/colville-ps1.js STYLE), linear RGB
+const STYLE = { ambient: [0.60, 0.63, 0.68], sunDir: new THREE.Vector3(-0.45, 0.50, 0.74).normalize(), sunCol: [0.62, 0.56, 0.44],
+  fog: [0.76, 0.77, 0.74], fogNear: 10, fogFar: 170 };
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, depth: true });
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.BasicShadowMap;   // crisp, Colville-like
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const fogC = new THREE.Color().setRGB(...STYLE.fog);
+scene.background = fogC; scene.fog = new THREE.Fog(fogC, STYLE.fogNear, STYLE.fogFar);
+const camera = new THREE.PerspectiveCamera(42, 4 / 3, 0.2, 300);
+
+const amb = new THREE.Color().setRGB(...STYLE.ambient);
+scene.add(new THREE.HemisphereLight(amb, amb.clone().multiplyScalar(0.62), Math.PI));
+const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(...STYLE.sunCol), Math.PI);
+sun.position.copy(STYLE.sunDir).multiplyScalar(30);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 70 });
+sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+
+// ---- ground: packed snow over cobbles, painted in code
+function groundTex() {
+  const n = 64, d = new Uint8Array(n * n * 4);
+  let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const row = y >> 3, cx = (x + (row & 1) * 4) & 7, cy = y & 7, edge = cx === 0 || cy === 0;
+    // packed snow over setts: mostly pale, the stones show through where wheels have worn it
+    const worn = Math.sin(x * 0.098 * Math.PI * 2 / 3.0) * 0.5 + Math.sin(y * 0.05 + x * 0.02) * 0.6 > 0.55;
+    let c = worn ? (edge ? [150, 148, 140] : [176, 172, 162]) : (edge ? [196, 198, 198] : [212, 214, 214]);
+    const k = 0.96 + r() * 0.06, i = (y * n + x) * 4;
+    d[i] = c[0] * k; d[i + 1] = c[1] * k; d[i + 2] = c[2] * k; d[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.generateMipmaps = true;
+  t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(30, 30); t.needsUpdate = true; return t;
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshLambertMaterial({ map: groundTex() }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+scene.add(ground);
+
+// ---- the vehicle
+let uaz;
+function setPreset(p) {
+  if (uaz) scene.remove(uaz);
+  uaz = createUAZ469({ preset: p });
+  uaz.rotation.y = Number(Q.get('car') ?? 0);
+  scene.add(uaz);
+  document.getElementById('tris').textContent = uaz.userData.triangles;
+  window.__tris = uaz.userData.triangles;
+}
+setPreset(Q.get('preset') || 'army');
+uaz.userData.setWheelState({ steer: Number(Q.get('steer') ?? 0) });
+
+// ---- Colville post: 240-line target, grade, fixed stipple, 15-bit ordered dither (port of colvillePost)
+const rt = new THREE.WebGLRenderTarget(320, 240, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType });
+rt.depthTexture = new THREE.DepthTexture(320, 240); rt.depthTexture.type = THREE.UnsignedIntType;   // 24-bit+ depth
+const post = new THREE.ShaderMaterial({
+  uniforms: { tD: { value: rt.texture }, uRes: { value: new THREE.Vector2(320, 240) }, uGrade: { value: 1 } },
+  depthTest: false, depthWrite: false,
+  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}',
+  fragmentShader: `
+  precision highp float; uniform sampler2D tD; uniform vec2 uRes; uniform float uGrade; varying vec2 vUv;
+  float b2(vec2 a){a=floor(a);return fract(a.x/2.0+a.y*a.y*0.75);}
+  float b4(vec2 a){return b2(0.5*a)*0.25+b2(a);}
+  float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+  vec3 toSRGB(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1.0/2.4))-0.055,step(0.0031308,c));}
+  void main(){
+    vec3 c=toSRGB(clamp(texture2D(tD,vUv).rgb,0.0,1.0));
+    vec2 px=floor(vUv*uRes);
+    float l=dot(c,vec3(0.299,0.587,0.114));
+    vec3 g=mix(vec3(l),c,0.62);
+    g=mix(vec3(0.115,0.125,0.12),vec3(0.965,0.945,0.875),g);
+    g*=mix(vec3(0.93,0.99,1.04),vec3(1.03,1.0,0.94),smoothstep(0.2,0.8,l));
+    g=g*g*(3.0-2.0*g)*0.35+g*0.65;
+    g+=(hash(px)-0.5)*0.06*(1.0-abs(l*2.0-1.0)*0.6);
+    c=mix(c,g,uGrade);
+    c=floor(clamp(c,0.0,1.0)*31.0+b4(px))/31.0;
+    gl_FragColor=vec4(c,1.0);
+  }`,
+});
+const postScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post); quad.frustumCulled = false; postScene.add(quad);
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  const lh = lowres ? 240 : Math.round(h * devicePixelRatio), lw = Math.round(lh * w / h);
+  renderer.setPixelRatio(1); renderer.setSize(lowres ? lw : Math.round(w * devicePixelRatio), lowres ? lh : lh, false);
+  rt.setSize(lw, lh); post.uniforms.uRes.value.set(lw, lh);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// ---- orbit camera
+const target = new THREE.Vector3(0, Number(Q.get('ty') ?? 0.95), 0);
+let yaw = Number(Q.get('yaw') ?? -2.4), pitch = Number(Q.get('pitch') ?? 0.18), dist = Number(Q.get('dist') ?? 7.5);
+let drag = null;
+addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0]) * 0.006; pitch = Math.max(-0.05, Math.min(1.45, pitch + (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('wheel', (e) => (dist = Math.max(2.5, Math.min(40, dist * (1 + e.deltaY * 0.001)))));
+const flag = (id, v) => (document.getElementById(id).textContent = v ? 'on' : 'off');
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'r') { lowres = !lowres; flag('lr', lowres); resize(); }
+  if (k === 'g') { grade = !grade; flag('gr', grade); }
+  if (k === 'd') { drive = !drive; flag('drv', drive); }
+  if (k === 'h') document.getElementById('hud').classList.toggle('hide');
+  if (k === '1') setPreset('army');
+  if (k === '2') setPreset('pale');
+});
+flag('lr', lowres); flag('gr', grade); flag('drv', drive);
+
+let dist0 = 0, t0 = performance.now();
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.05, (now - t0) / 1000); t0 = now;
+  if (drive) { dist0 += dt * 3; uaz.userData.setWheelState({ distance: dist0, steer: Math.sin(now / 900) * 0.45 }); }
+  camera.position.set(target.x + Math.sin(yaw) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(target);
+  post.uniforms.uGrade.value = grade ? 1 : 0;
+  renderer.setRenderTarget(rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(null); renderer.render(postScene, postCam);
+  window.__frames = (window.__frames || 0) + 1;
+});
+</script>
+</body>
+</html>

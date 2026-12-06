@@ -1,0 +1,27 @@
+<!DOCTYPE html><meta charset="utf-8"><body style="margin:0;background:#fff">
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { createVolga24 } from './volga24.js';
+const q = new URLSearchParams(location.search), view = q.get('v') || 'side';
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(1200, 500); document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color(0xffffff);
+s.add(new THREE.HemisphereLight(0xffffff, 0x888888, 2.5));
+const car = createVolga24({ color: 'blue' }); s.add(car);
+// blueprint centre-line top profile (z, y), measured off the factory drawing
+const TOP = [[-2.342,0.788],[-2.311,0.868],[-2.25,0.933],[-2.127,0.953],[-1.943,0.998],[-1.758,1.018],[-1.513,1.034],[-1.267,1.039],[-1.083,1.049],[-1.021,1.089],[-0.929,1.154],[-0.837,1.239],[-0.745,1.319],[-0.653,1.4],[-0.561,1.455],[-0.438,1.48],[-0.253,1.49],[0.1,1.485],[0.35,1.48],[0.5,1.47],[0.66,1.455],[0.81,1.435],[0.9,1.4],[1.0,1.355],[1.09,1.274],[1.21,1.164],[1.33,1.054],[1.43,0.983],[1.55,0.963],[1.73,0.948],[1.92,0.928],[2.1,0.898],[2.22,0.873],[2.29,0.818]];
+const FRONTW = [[1.455,0.48],[1.40,0.69],[1.33,0.735],[1.23,0.766],[1.13,0.79],[1.03,0.818],[0.90,0.854],[0.70,0.90],[0.53,0.90],[0.28,0.83]];
+const pts = view === 'side' ? TOP.map(([z, y]) => [z, y]) : FRONTW.flatMap(([y, w]) => [[w, y], [-w, y]]);
+for (const [h, y] of pts) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.018), new THREE.MeshBasicMaterial({ color: 0xff0000, depthTest: false }));
+  m.renderOrder = 9; if (view === 'side') m.position.set(2, y, h); else m.position.set(h, y, -3); s.add(m);
+}
+const cam = new THREE.OrthographicCamera(-3, 3, 1.75, -0.75, 0.1, 50);
+if (view === 'side') { cam.position.set(10, 0.75, 0); cam.lookAt(0, 0.75, 0); } else { cam.position.set(0, 0.75, -10); cam.lookAt(0, 0.75, 0); }
+r.render(s, cam);
+car.updateMatrixWorld(true);
+const rc = new THREE.Raycaster(), res = [];
+for (const [z, y] of TOP) { rc.set(new THREE.Vector3(0, 3, z), new THREE.Vector3(0, -1, 0)); const h = rc.intersectObject(car, true)[0]; res.push(`${z.toFixed(2)}: bp ${y.toFixed(3)} model ${h ? h.point.y.toFixed(3) : '-'} (${h ? h.object.name : ''})`); }
+for (const [y, w] of FRONTW) { rc.set(new THREE.Vector3(-2, y, 0.3), new THREE.Vector3(1, 0, 0)); let best = null; for (const zz of [-1.5,-1,-0.5,0,0.5,1,1.5]) { rc.set(new THREE.Vector3(-2, y, zz), new THREE.Vector3(1, 0, 0)); const h = rc.intersectObject(car, true)[0]; if (h && (!best || h.point.x < best)) best = h.point.x; } res.push(`y ${y}: bp hw ${w} model ${best !== null ? (-best).toFixed(3) : '-'}`); }
+window.__res = res.join('\n'); window.__frames = 99;
+</script>

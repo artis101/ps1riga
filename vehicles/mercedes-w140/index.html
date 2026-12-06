@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Mercedes W140 "Kabans" — PS1 vehicle viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #20242a; overflow: hidden; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #e8e4da; }
+  canvas { display: block; image-rendering: pixelated; }
+  #ui { position: fixed; top: 10px; left: 10px; background: rgba(16,18,22,0.82); padding: 10px 12px; border: 1px solid #444; max-width: 320px; }
+  #ui h1 { font-size: 14px; margin: 0 0 4px; }
+  #ui p { margin: 0 0 8px; color: #b9b3a6; }
+  #ui button { font: inherit; background: #33383f; color: #e8e4da; border: 1px solid #555; padding: 3px 7px; margin: 2px 2px 2px 0; cursor: pointer; }
+  #ui button:hover { background: #454b54; }
+  #ui label { display: block; margin: 3px 0; cursor: pointer; }
+  #ui select { font: inherit; background: #33383f; color: #e8e4da; border: 1px solid #555; }
+  #stats { color: #8f8a80; margin-top: 6px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/" } }
+</script>
+</head>
+<body>
+<div id="ui">
+  <h1>Mercedes-Benz W140 · "Kabans"</h1>
+  <p>Long-wheelbase S-Class, Rīga 1994. Generated in code, no badges. Drag to orbit, scroll to zoom.</p>
+  <div>
+    <button data-view="front">Front ¾</button>
+    <button data-view="rear">Rear ¾</button>
+    <button data-view="side">Side</button>
+    <button data-view="street">Street</button>
+    <button data-view="top">Top</button>
+  </div>
+  <label>Paint <select id="paint"></select></label>
+  <label><input type="checkbox" id="twotone" checked> Two-tone lower body (pre-1994)</label>
+  <label><input type="checkbox" id="post" checked> Colville / PS1 output (240p, dither)</label>
+  <label><input type="checkbox" id="drive"> Roll the wheels</label>
+  <label><input type="checkbox" id="spin"> Auto-rotate</label>
+  <div id="stats"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { createMercedesW140, PAINTS } from './mercedes_w140.js';
+
+const params = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+document.body.appendChild(renderer.domElement);
+
+// ---- Colville light (tokens from art-direction/README.md)
+const scene = new THREE.Scene();
+const fog = new THREE.Color().setRGB(0.76, 0.77, 0.74, THREE.LinearSRGBColorSpace);
+scene.fog = new THREE.Fog(fog, 10, 170);
+scene.background = skyTexture();
+scene.add(new THREE.AmbientLight(new THREE.Color().setRGB(0.60, 0.63, 0.68, THREE.LinearSRGBColorSpace), Math.PI));
+const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(0.62, 0.56, 0.44, THREE.LinearSRGBColorSpace), Math.PI);
+sun.position.set(-0.45, 0.50, 0.74).multiplyScalar(50);
+scene.add(sun);
+
+function skyTexture() {
+  const h = 64, d = new Uint8Array(h * 4);
+  for (let y = 0; y < h; y++) {
+    const t = y / (h - 1), c = [0.86 + (0.40 - 0.86) * t, 0.85 + (0.54 - 0.85) * t, 0.80 + (0.68 - 0.80) * t];
+    d.set([...c.map((v) => Math.round(Math.pow(v, 1 / 2.2) * 255)), 255], y * 4);
+  }
+  const tx = new THREE.DataTexture(d, 1, h); tx.colorSpace = THREE.SRGBColorSpace; tx.needsUpdate = true; return tx;
+}
+
+// ---- ground: worn grey asphalt with a painted kerb line, all generated
+function asphalt() {
+  const n = 64, d = new Uint8Array(n * n * 4);
+  let s = 11; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < n * n; i++) {
+    const v = 112 + r() * 18 + ((i % 7) === 0 ? -14 : 0);
+    d.set([v, v * 1.0, v * 0.96, 255], i * 4);
+  }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(40, 40);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.generateMipmaps = true;
+  t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshLambertMaterial({ map: asphalt() }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const line = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 120), new THREE.MeshLambertMaterial({ color: 0xd8d4c4 }));
+line.rotation.x = -Math.PI / 2; line.position.set(-3.2, 0.006, 0);
+scene.add(line);
+
+// ---- car
+const paintSel = document.getElementById('paint');
+for (const k of Object.keys(PAINTS)) paintSel.add(new Option(k, k));
+paintSel.value = params.get('paint') || 'blueblack';
+const tt = document.getElementById('twotone');
+tt.checked = params.get('twotone') !== '0';
+let car;
+function build() {
+  if (car) { scene.remove(car); car.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.map?.dispose(); } }); }
+  car = createMercedesW140({ paint: paintSel.value, twoTone: tt.checked });
+  scene.add(car);
+  let draws = 0; car.traverse((o) => { if (o.isMesh) draws++; });
+  document.getElementById('stats').textContent =
+    `${car.userData.triangles} triangles (+2 shadow) · ${draws} meshes · ${car.userData.dims.length} × ${car.userData.dims.width} × ${car.userData.dims.height} m`;
+}
+paintSel.onchange = build; tt.onchange = build; build();
+
+// ---- Colville output pass: 240 lines, desaturate, lift blacks, cap whites, fixed stipple, 15-bit + 4x4 dither
+class ColvilleOutput {
+  constructor(r, height = 240) {
+    this.r = r; this.height = height;
+    this.target = new THREE.WebGLRenderTarget(4, 4, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType, depthBuffer: true });
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: this.target.texture }, uRes: { value: new THREE.Vector2() } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `
+        uniform sampler2D tDiffuse; uniform vec2 uRes; varying vec2 vUv;
+        float bayer(vec2 p){ int x = int(mod(p.x,4.0)), y = int(mod(p.y,4.0));
+          int m[16] = int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5); return float(m[x + y*4]) / 16.0 - 0.5; }
+        float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+        void main(){
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0/2.4)) - 0.055, step(vec3(0.0031308), c));
+          float l = dot(c, vec3(0.299, 0.587, 0.114));
+          c = mix(vec3(l), c, 0.62);
+          c += vec3(-0.012, 0.0, 0.018) * (1.0 - l) + vec3(0.016, 0.008, -0.014) * l;   // cool shadows, warm lights
+          c = vec3(0.115, 0.125, 0.12) + c * (vec3(0.965, 0.945, 0.875) - vec3(0.115, 0.125, 0.12));
+          vec2 px = floor(vUv * uRes);
+          c += (hash(px) - 0.5) * 0.035;                                                 // Colville dabs (static)
+          c += bayer(px) / 32.0;
+          c = floor(c * 31.0 + 0.5) / 31.0;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+      depthTest: false, depthWrite: false,
+    }));
+    this.quad.frustumCulled = false;
+    this.scene = new THREE.Scene(); this.scene.add(this.quad);
+    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  }
+  setSize(w, h) { const H = this.height, W = Math.round(H * w / h); this.target.setSize(W, H); this.quad.material.uniforms.uRes.value.set(W, H); }
+  render(scene, camera) { this.r.setRenderTarget(this.target); this.r.render(scene, camera); this.r.setRenderTarget(null); this.r.render(this.scene, this.cam); }
+}
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.2, 400);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minDistance = 2; controls.maxDistance = 40;
+const VIEWS = {
+  front:  { pos: [-4.6, 1.6, -6.2], at: [0, 0.7, -0.3] },
+  rear:   { pos: [4.4, 1.9, 6.4], at: [0, 0.7, 0.3] },
+  side:   { pos: [-9.5, 0.9, 0], at: [0, 0.72, 0], fov: 32 },
+  street: { pos: [-2.6, 1.6, -7.4], at: [0.3, 0.85, 0.2], fov: 55 },
+  top:    { pos: [-5.5, 8.5, -6], at: [0, 0.4, 0] },
+  sideo:  { pos: [-38, 0.75, 0], at: [0, 0.75, 0], fov: 5.6 },
+  fronto: { pos: [0, 0.75, -38], at: [0, 0.75, 0], fov: 3.4 },
+  rearo:  { pos: [0, 0.75, 38], at: [0, 0.75, 0], fov: 3.4 },
+};
+function setView(n) {
+  const v = VIEWS[n] || VIEWS.front;
+  camera.position.set(...v.pos); controls.target.set(...v.at); camera.fov = v.fov || 40; camera.updateProjectionMatrix(); controls.update();
+}
+document.querySelectorAll('[data-view]').forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+setView(params.get('view') || 'front');
+if (params.get('cam')) { const c = params.get('cam').split(',').map(Number); camera.position.set(c[0], c[1], c[2]); if (c.length > 3) controls.target.set(c[3], c[4], c[5]); controls.update(); }
+
+const out = new ColvilleOutput(renderer, Number(params.get('lines') || 240));
+const post = document.getElementById('post');
+post.checked = params.get('post') !== '0';
+document.getElementById('spin').onchange = (e) => (controls.autoRotate = e.target.checked);
+const drive = document.getElementById('drive');
+if (params.get('ui') === '0') document.getElementById('ui').style.display = 'none';
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); out.setSize(w, h);
+}
+addEventListener('resize', resize); resize();
+
+let last = performance.now();
+renderer.setAnimationLoop(() => {
+  const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (drive.checked) car.userData.roll(4 * dt);
+  controls.update();
+  if (post.checked) out.render(scene, camera); else renderer.render(scene, camera);
+  window.__frames = (window.__frames || 0) + 1;
+});
+</script>
+</body>
+</html>

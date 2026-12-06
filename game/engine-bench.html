@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rīga 1994 engine bench</title>
+<style>
+html,body{margin:0;min-height:100%;background:#1d1f1e;font-family:"Courier New",ui-monospace,monospace;color:#f1ecd9}
+main{max-width:860px;margin:0 auto;padding:22px 16px 60px}
+h1{font-size:18px;letter-spacing:.16em;margin:0 0 4px;color:#f4ead0}
+p{font-size:13px;line-height:1.5;color:#cfc6a6;margin:6px 0 16px}
+b{color:#e9d9a0}
+#cars{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+button{font:inherit;color:inherit;background:#2a2d2b;border:1px solid #4a4c44;padding:9px 10px;text-align:left;cursor:pointer;border-radius:2px}
+button small{display:block;color:#a9a288;font-size:11px;margin-top:3px}
+button.on{border-color:#e9d9a0;background:#3a3a30}
+#dash{margin:18px 0 10px;padding:14px;border:1px solid #4a4c44;background:#232523}
+#rpm{height:16px;background:#151615;border:1px solid #4a4c44;position:relative;margin:8px 0}
+#bar{position:absolute;left:0;top:0;bottom:0;background:#c9a14a;width:0}
+#red{position:absolute;right:0;top:0;bottom:0;width:8%;background:#7a2e22;opacity:.6}
+#read{font-size:22px;color:#f4ead0;letter-spacing:.05em}
+#ctl{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#ctl button{text-align:center;min-width:120px;user-select:none;touch-action:none}
+#gas{flex:1;padding:18px 10px;font-size:15px}
+#note{font-size:11px;color:#8d876f}
+</style>
+</head>
+<body>
+<main>
+<h1>RĪGA 1994 · ENGINE BENCH</h1>
+<p>Every engine in the game, generated in the browser from its real layout and firing order. Pick a car: the starter turns it over and it settles to a cold idle. Hold <b>GAS</b> (or <b>Space</b>) to accelerate through the gears, let go to coast. <b>Neutral</b> revs it standing still.</p>
+<div id="cars"></div>
+<div id="dash">
+  <div id="read">pick a car</div>
+  <div id="rpm"><div id="bar"></div><div id="red"></div></div>
+  <div id="ctl">
+    <button id="gas">GAS (hold)</button>
+    <button id="neutral">Neutral: off</button>
+    <button id="brake">Brake</button>
+    <button id="stop">Switch off</button>
+  </div>
+</div>
+<div id="note"></div>
+</main>
+<script type="module">
+import { ENGINES, createEngines } from './js/engines.js';
+const CARS = [
+  ['vaz-2101', 'VAZ-2101 Žigulis', 'vaz-2101', 30], ['vaz-2106', 'VAZ-2106', 'vaz-2106', 33], ['vaz-2108', 'VAZ-2108 Samara', 'vaz-2108', 35],
+  ['moskvich-412', 'Moskvič 412', 'uzam-412', 29], ['volga-24', 'GAZ-24 Volga', 'zmz-24d', 33], ['zaz-968m', 'ZAZ-968M Zaporožecs', 'memz-968', 25],
+  ['raf-2203', 'RAF-2203 Latvija', 'zmz-2203', 27], ['uaz-469', 'UAZ-469', 'umz-451', 27], ['audi-80-b3', 'Audi 80', 'audi-18', 39],
+  ['mercedes-w124', 'Mercedes W124 250D', 'om602-25', 38], ['mercedes-w124', 'Mercedes W124 230E', 'm102-23', 42], ['mercedes-w124', 'Mercedes W124 300E', 'm103-30', 44],
+  ['mercedes-w140', 'Mercedes W140 S 500', 'm119-50', 46], ['mercedes-w140', 'Mercedes W140 S 600', 'm120-60', 48],
+];
+const ACC = { 'memz-968': 4.4, 'm119-50': 9, 'm120-60': 9.6, 'm103-30': 8, 'om602-25': 5.5 };
+const $ = (id) => document.getElementById(id);
+let ac = null, eng = null, body = null, cur = null, gas = false, brake = false, neutral = false;
+function start() {
+  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  const master = ac.createGain(); master.gain.value = 0.5; master.connect(ac.destination);
+  eng = createEngines({ topOf: (car) => car.userData.top }); eng.attach(ac, master, null);
+}
+function pick(c, btn) {
+  start(); cur = c;
+  for (const b of $('cars').children) b.classList.toggle('on', b === btn);
+  body = { car: { userData: { slug: c[0], _engine: c[2], top: c[3] } }, vf: 0 };
+  eng.enter(body, false);
+}
+for (const c of CARS) { const b = document.createElement('button'); b.innerHTML = `${c[1]}<small>${ENGINES[c[2]].name} · ${ENGINES[c[2]].desc}</small>`; b.onclick = () => pick(c, b); $('cars').appendChild(b); }
+const hold = (el, set) => { el.addEventListener('pointerdown', (e) => { e.preventDefault(); start(); set(true); }); for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) el.addEventListener(ev, () => set(false)); };
+hold($('gas'), (v) => { gas = v; }); hold($('brake'), (v) => { brake = v; });
+addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); gas = true; } });
+addEventListener('keyup', (e) => { if (e.code === 'Space') gas = false; });
+$('neutral').onclick = () => { neutral = !neutral; $('neutral').textContent = 'Neutral: ' + (neutral ? 'on' : 'off'); $('neutral').classList.toggle('on', neutral); };
+$('stop').onclick = () => { if (eng && body) { eng.exit(); body = null; $('read').textContent = 'switched off'; $('bar').style.width = '0'; for (const b of $('cars').children) b.classList.remove('on'); } };
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (eng) {
+    if (body) {
+      const top = cur[3], acc = ACC[cur[2]] || 6;
+      if (neutral) body.vf = Math.max(0, body.vf - 6 * dt);
+      else if (eng.cranking) body.vf = 0;
+      else if (brake) body.vf = Math.max(0, body.vf - 12 * dt);
+      else if (gas) body.vf += acc * Math.max(0, 1 - body.vf / top) * dt;
+      else body.vf = Math.max(0, body.vf - (1.1 + body.vf * 0.02) * dt);
+    }
+    const hud = eng.frame(dt, { x: 0, z: 0 }, 0, null, { gas: gas && !brake ? 1 : 0, hand: neutral });
+    if (hud && body) {
+      const e = ENGINES[cur[2]];
+      $('read').textContent = hud.cranking ? 'starter…' : `${Math.round(hud.rpm / 10) * 10} rpm · gear ${hud.gear} · ${Math.round(body.vf * 3.6)} km/h`;
+      $('bar').style.width = Math.min(100, hud.rpm / e.red * 100) + '%';
+    }
+    $('note').textContent = 'synthesis: ' + eng.mode;
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

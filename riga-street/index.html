@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="lv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rīga 1994</title>
+<style>
+html,body{margin:0;height:100%;background:#1d1f1e;overflow:hidden;font-family:"Courier New",monospace;color:#f1ecd9}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+#title{pointer-events:none;transition:opacity 1.2s steps(5)}
+#hint{position:fixed;left:0;right:0;bottom:10px;text-align:center;font-size:12px;letter-spacing:.08em;text-shadow:1px 1px 0 #1d1f1e,-1px -1px 0 #1d1f1e,1px -1px 0 #1d1f1e,-1px 1px 0 #1d1f1e;pointer-events:none;opacity:.92}
+#hint b{color:#e9d9a0;font-weight:bold}
+#err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:2em;text-align:center}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="title"></canvas>
+<div id="hint"></div>
+<div id="err"></div>
+<script src="three.min.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/textures.js"></script>
+<script src="js/world.js"></script>
+<script src="js/tram.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Rīga 1994 · people</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #20242a; overflow: hidden; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #e8e4da; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; touch-action: none; }
+  #ui { position: fixed; top: 8px; left: 8px; bottom: 8px; width: 250px; overflow-y: auto; background: rgba(16,18,22,0.84); padding: 9px 11px; border: 1px solid #444; box-sizing: border-box; }
+  #ui h1 { font-size: 14px; margin: 0 0 2px; } #ui h2 { font-size: 11px; margin: 10px 0 3px; color: #e9d9a0; letter-spacing: .08em; text-transform: uppercase; }
+  #ui p { margin: 0 0 6px; color: #b9b3a6; }
+  button, select { font: inherit; background: #33383f; color: #e8e4da; border: 1px solid #555; padding: 2px 6px; margin: 2px 2px 2px 0; cursor: pointer; }
+  button:hover { background: #454b54; } button.on { background: #7a6a3a; border-color: #b9a25a; }
+  label { display: flex; align-items: center; gap: 6px; margin: 2px 0; } label span { width: 68px; flex: none; color: #b9b3a6; } label input[type=range] { flex: 1; min-width: 0; } label select { flex: 1; min-width: 0; margin: 0; }
+  #stats { color: #8f8a80; margin-top: 8px; }
+  @media (max-width: 700px) { #ui { width: 190px; bottom: auto; max-height: 55vh; } }
+</style>
+<script type="importmap">{ "imports": { "three": "../game/vendor/three.module.js" } }</script>
+</head>
+<body>
+<div id="ui">
+  <h1>Rīga 1994 · people</h1>
+  <p>One generator, every body. Drag to orbit, scroll to zoom.</p>
+  <div id="modes"><button data-mode="studio">One person</button><button data-mode="range">Range</button><button data-mode="street">Street</button></div>
+  <div id="studio">
+    <h2>Person</h2>
+    <label><span>preset</span><select id="preset"></select></label>
+    <button id="random">Random passer-by</button>
+    <h2>Body</h2><div id="build"></div>
+    <h2>Modules</h2><div id="mods"></div>
+    <h2>Animation</h2><div id="anims"></div>
+    <label><span>speed m/s</span><input type="range" id="speed" min="0.3" max="8" step="0.1" value="1.4"><b id="speedv">1.4</b></label>
+    <label><span>idle as</span><select id="variant"><option>stand</option><option>pockets</option><option>cold</option><option>smoke</option></select></label>
+    <label><span>steer</span><input type="range" id="steer" min="-1" max="1" step="0.01" value="0"></label>
+  </div>
+  <div id="streetui" hidden><h2>Street</h2><button id="scare">Scare them</button><button id="knock">Knock one over</button></div>
+  <h2>View</h2>
+  <label><input type="checkbox" id="ps1" checked> PS1 output (240 lines, 15-bit dither)</label>
+  <label><input type="checkbox" id="bones"> Show skeleton</label>
+  <label><input type="checkbox" id="spin"> Turntable</label>
+  <div id="stats"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { createCharacter, randomPerson, PRESETS, TOPS, BOTTOMS, SHOES, HAIR, HATS, BAGS, PALETTE } from './character.js';
+import { CharacterAnimator } from './animator.js';
+
+const q = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+// Colville tokens (art-direction/README.md): pale clear winter afternoon, high cool ambient, low straw sun
+const sky = new THREE.Color().setRGB(0.80, 0.80, 0.76); scene.background = sky; scene.fog = new THREE.Fog(sky, 18, 120);
+scene.add(new THREE.HemisphereLight(new THREE.Color().setRGB(0.66, 0.70, 0.76), new THREE.Color().setRGB(0.40, 0.38, 0.34), 2.3));
+const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(1.0, 0.92, 0.74), 1.9); sun.position.set(-0.45, 0.50, 0.74).multiplyScalar(30); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(34, 4 / 3, 0.2, 300);
+
+// ---- procedural set: cobbles, a pavement with a kerb, a flight of steps, a plaster wall
+function tex(n, fn, rep) {
+  const d = new Uint8Array(n * n * 4); let s = 11; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n * n; i++) { const c = fn(i % n, (i / n) | 0, r); d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.generateMipmaps = true; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(rep, rep); t.needsUpdate = true; return t;
+}
+const cobble = tex(64, (x, y, r) => { const row = (y / 8) | 0, xx = (x + (row & 1) * 5) % 10, j = xx === 0 || y % 8 === 0; const k = (j ? 86 : 128 + ((row * 7 + ((x + (row & 1) * 5) / 10 | 0) * 13) % 5) * 7) + (r() - 0.5) * 16; return [k + 4, k + 2, k - 4]; }, 40);
+const slab = tex(64, (x, y, r) => { const j = x % 32 === 0 || y % 32 === 0; const k = (j ? 120 : 168) + (r() - 0.5) * 12; return [k, k - 1, k - 8]; }, 1);
+const plaster = tex(64, (x, y, r) => { const k = 226 + (r() - 0.5) * 14 - (y < 6 ? 40 : 0); return [k, k, k]; }, 1);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshLambertMaterial({ map: cobble })); ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const set = new THREE.Group(); scene.add(set);
+const boxAt = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); set.add(m); return m; };
+const slabMat = new THREE.MeshLambertMaterial({ map: slab }), wallMat = (c) => new THREE.MeshLambertMaterial({ map: plaster, color: new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace) });
+// street set (z < -3.5 is pavement, raised 15 cm; steps rise at x > 9)
+const KERB = -3.5, STEP0 = 9, STEP_D = 0.42, STEP_H = 0.16, STEPS = 6;
+function streetGround(x, z) { let y = z < KERB ? 0.15 : 0; if (z < KERB && x > STEP0) y += Math.min(STEPS, Math.floor((x - STEP0) / STEP_D) + 1) * STEP_H; return y; }
+function buildSet(mode) {
+  set.clear();
+  if (mode === 'street') {
+    boxAt(60, 0.15, 5, 0, 0.075, KERB - 2.5, slabMat);
+    for (let i = 0; i < STEPS; i++) boxAt(STEP_D * (STEPS - i) + 6, STEP_H, 5, STEP0 + i * STEP_D + (STEP_D * (STEPS - i) + 6) / 2, 0.15 + STEP_H * (i + 0.5), KERB - 2.5, slabMat);
+    [[0.90, 0.80, 0.58], [0.70, 0.78, 0.66], [0.86, 0.68, 0.60], [0.68, 0.76, 0.82]].forEach((c, i) => boxAt(14.9, 7 + (i % 2) * 1.5, 1, -22.5 + i * 15, 3.5 + (i % 2) * 0.75, KERB - 5.5, wallMat(c)));
+  } else { boxAt(40, 0.5, 0.5, 0, 0.25, 6.02, wallMat([0.62, 0.6, 0.56])); boxAt(40, 5.5, 0.4, 0, 2.75, 6.2, new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(0.90, 0.80, 0.58, THREE.SRGBColorSpace) })); }
+}
+// a stand-in car for the driving and getting-in poses (viewer prop only, not a game asset)
+const car = new THREE.Group(); scene.add(car);
+{ const m = (c) => new THREE.MeshLambertMaterial({ color: c }), add = (w, h, d, x, y, z, c, rx = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m(c)); b.position.set(x, y, z); b.rotation.x = rx; car.add(b); return b; };
+  add(1.5, 0.08, 2.4, 0.36, 0.22, -0.35, 0x4a4d50); add(0.5, 0.12, 0.5, 0, 0.38, 0.06, 0x6a5a48); add(0.5, 0.6, 0.1, 0, 0.72, 0.36, 0x6a5a48, -0.26); add(0.5, 0.12, 0.5, 0.72, 0.38, 0.06, 0x6a5a48); add(0.5, 0.6, 0.1, 0.72, 0.72, 0.36, 0x6a5a48, -0.26);
+  add(1.5, 0.5, 0.08, 0.36, 0.5, -1.2, 0x7d2b28); add(1.5, 0.08, 0.5, 0.36, 0.78, -0.98, 0x3a3a3c); add(0.06, 0.55, 0.06, 0, 0.7, -0.78, 0x2a2a2c, -0.5);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.022, 5, 10), m(0x1c1c1e)); wheel.position.set(0, 0.86, -0.56); wheel.rotation.x = -0.42; car.add(wheel); car.userData.wheel = wheel;
+  add(0.06, 0.5, 2.4, 1.1, 0.5, -0.35, 0x7d2b28); add(0.06, 0.5, 0.9, -0.39, 0.5, -1.1, 0x7d2b28); add(0.06, 0.5, 0.7, -0.39, 0.5, 0.7, 0x7d2b28); }
+
+// ---- people
+let people = [], mode = q.get('mode') || 'studio', hero = null, helper = null;
+const opts = { build: {}, outfit: {} }; let anim = q.get('anim') || 'idle';
+function clearPeople() { for (const p of people) { scene.remove(p.c); p.c.userData.dispose(); } people = []; if (helper) { scene.remove(helper); helper = null; } }
+function addPerson(o, x = 0, z = 0, yaw = 0) { const c = createCharacter(o); c.position.set(x, 0, z); c.rotation.y = yaw; scene.add(c); const p = { c, a: new CharacterAnimator(c, { seed: people.length * 1.7 + 0.3 }), x, z, yaw, v: 0 }; people.push(p); return p; }
+function setHero(o) {
+  Object.assign(opts, JSON.parse(JSON.stringify(o))); opts.build = { sex: 'm', height: 1.78, weight: 0, muscle: 0.3, age: 0.3, legs: 0, shoulders: 0, hips: 0, ...opts.build }; opts.outfit = opts.outfit || {};
+  if (!hero) { clearPeople(); hero = addPerson(opts); } else hero.c.userData.rebuild(opts);
+  syncUI(); stats();
+}
+function stats() { let t = 0; for (const p of people) t += p.c.userData.triangles; $('stats').textContent = people.length === 1 ? `${t} triangles · 19 bones · 1 draw call` : `${people.length} people · ${t} triangles`; }
+const norm = (v, d) => (typeof v === 'string' ? v : (v && v.type) || d);
+function syncUI() {
+  for (const k of ['height', 'weight', 'muscle', 'age', 'legs', 'shoulders', 'hips']) $('b_' + k).value = opts.build[k] ?? 0;
+  $('b_sex').value = opts.build.sex;
+  const o = opts.outfit; $('m_top').value = norm(o.top, 'leather'); $('m_bottom').value = norm(o.bottom, 'jeans'); $('m_shoes').value = norm(o.shoes, 'shoes'); $('m_hair').value = norm(o.hair, opts.build.sex === 'f' ? 'bob' : 'short'); $('m_hat').value = norm(o.hat, 'none'); $('m_bag').value = norm(o.bag, 'none'); $('m_scarf').value = o.scarf ? 'yes' : 'no';
+}
+// UI
+{ const B = $('build'), row = (id, name, html) => { const l = document.createElement('label'); l.innerHTML = `<span>${name}</span>${html}`; B.appendChild(l); return l.lastChild; };
+  row('b_sex', 'sex', '<select id="b_sex"><option value="m">male</option><option value="f">female</option></select>').onchange = (e) => { opts.build.sex = e.target.value; delete opts.outfit.face; delete opts.outfit.hair; setHero(opts); };
+  for (const [k, a, b, n] of [['height', 1.45, 2.0, 'height'], ['weight', -1, 1, 'weight'], ['muscle', 0, 1, 'muscle'], ['age', 0, 1, 'age'], ['legs', -1, 1, 'leg length'], ['shoulders', -1, 1, 'shoulders'], ['hips', -1, 1, 'hips']])
+    row('b_' + k, n, `<input type="range" id="b_${k}" min="${a}" max="${b}" step="0.01">`).oninput = (e) => { opts.build[k] = Number(e.target.value); if (k === 'age') delete opts.outfit.face; hero.c.userData.rebuild(opts); stats(); };
+  const M = $('mods'), sel = (id, name, list) => { const l = document.createElement('label'); l.innerHTML = `<span>${name}</span><select id="${id}">${list.map((v) => `<option>${v}</option>`).join('')}</select>`; M.appendChild(l); return l.lastChild; };
+  const part = (key) => (e) => { opts.outfit[key] = { type: e.target.value }; hero.c.userData.rebuild(opts); stats(); };
+  sel('m_top', 'top', Object.keys(TOPS)).onchange = part('top'); sel('m_bottom', 'bottom', Object.keys(BOTTOMS)).onchange = part('bottom'); sel('m_shoes', 'shoes', Object.keys(SHOES)).onchange = part('shoes');
+  sel('m_hair', 'hair', HAIR).onchange = part('hair'); sel('m_hat', 'hat', HATS).onchange = part('hat');
+  sel('m_bag', 'carrying', BAGS).onchange = (e) => { opts.outfit.bag = { type: e.target.value, hand: 'R' }; hero.c.userData.rebuild(opts); stats(); };
+  sel('m_scarf', 'scarf', ['no', 'yes']).onchange = (e) => { opts.outfit.scarf = e.target.value === 'yes' ? PALETTE.scarf[0] : null; hero.c.userData.rebuild(opts); };
+  const P = $('preset'); P.innerHTML = Object.keys(PRESETS).map((k) => `<option>${k}</option>`).join(''); P.onchange = () => setHero(PRESETS[P.value]);
+  let seed = Number(q.get('seed') || 1); $('random').onclick = () => setHero(randomPerson(seed++));
+  for (const a of ['idle', 'walk', 'run', 'flee', 'fall', 'getup', 'enter', 'drive', 'exit', 'sit']) { const b = document.createElement('button'); b.textContent = a; b.dataset.anim = a; b.onclick = () => setAnim(a); $('anims').appendChild(b); }
+  $('speed').oninput = (e) => { $('speedv').textContent = e.target.value; };
+  $('variant').onchange = () => { if (anim === 'idle') hero.a.play('idle', { variant: $('variant').value, restart: true }); };
+  document.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
+  $('scare').onclick = () => { for (const p of people) if (p.s !== 'down') { p.s = 'flee'; p.t = 3 + Math.random() * 2; } };
+  $('knock').onclick = () => { const c = people.filter((p) => p.s === 'walk'); if (c.length) knock(c[Math.floor(Math.random() * c.length)]); };
+}
+function setAnim(a) {
+  anim = a; document.querySelectorAll('[data-anim]').forEach((b) => b.classList.toggle('on', b.dataset.anim === a));
+  if (!hero) return;
+  if (a === 'walk') $('speed').value = Math.min($('speed').value, 2); if (a === 'run' || a === 'flee') $('speed').value = Math.max($('speed').value, 4.5); $('speedv').textContent = $('speed').value;
+  hero.a.play(a === 'fall' ? 'fall' : a, { variant: $('variant').value, restart: true, side: 1, seat: 0.5 });
+  hero.c.position.set(0, 0, a === 'enter' || a === 'exit' ? 0 : 0); hero.c.rotation.y = 0; placeCar();
+}
+function placeCar() {
+  const show = hero && ['enter', 'exit', 'drive', 'sit'].includes(anim) && mode === 'studio'; car.visible = !!show; if (!show) return;
+  const H = hero.c.userData.height;
+  if (anim === 'drive' || anim === 'sit') { car.position.set(0, 0, 0); car.rotation.y = 0; }
+  else { car.rotation.y = Math.PI / 2; car.position.set(-0.06, 0, -0.36 * H); }                                    // door ahead; the seat is where the clip ends
+}
+function knock(p) { p.s = 'down'; p.t = 4; p.a.play('fall'); p.kx = -Math.sin(p.yaw) * -3; p.kz = -Math.cos(p.yaw) * -3; }
+function setMode(m) {
+  mode = m; hero = null; clearPeople(); buildSet(m); car.visible = false;
+  $('studio').hidden = m !== 'studio'; $('streetui').hidden = m !== 'street';
+  document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+  if (m === 'studio') { setHero(q.get('seed') ? randomPerson(Number(q.get('seed'))) : PRESETS[q.get('p') || 'player']); $('preset').value = q.get('p') || 'player'; setAnim(anim); view = [0.5, 0.1, 5.2, 0.95]; }
+  else if (m === 'range') {
+    // the range of bodies: rows by sex, columns sweep weight, then muscle, age and height
+    const names = Object.keys(PRESETS); let i = 0;
+    for (const sex of ['m', 'f']) for (let k = 0; k < 9; k++) {
+      const t = k / 8, o = JSON.parse(JSON.stringify(PRESETS[sex === 'm' ? ['student', 'tracksuit', 'summer', 'player', 'sweaterMan', 'bratok', 'worker', 'businessman', 'sheepskinMan'][k] : ['youngWoman', 'girlJeans', 'teacher', 'girlJeans', 'furLady', 'teacher', 'shopper', 'pensionerF', 'shopper'][k]]));
+      o.build = { ...o.build, sex, weight: -1 + 2 * t, height: (sex === 'm' ? 1.9 : 1.76) - 0.24 * Math.abs(Math.sin(k * 1.9)), age: 0.15 + 0.75 * ((k * 5) % 9) / 8, muscle: sex === 'm' ? ((k * 4) % 9) / 8 : 0.1 }; delete o.outfit.face;
+      const p = addPerson(o, (k - 4) * 1.05, sex === 'm' ? 0 : 2.4, 0); p.a.play('idle', { variant: ['stand', 'pockets', 'cold', 'smoke'][i++ % 4], fade: 0 });
+    }
+    names.forEach((n, k) => { const p = addPerson(PRESETS[n], (k - (names.length - 1) / 2) * 1.05, -2.6, 0); p.a.play(k % 3 === 0 ? 'idle' : 'walk', { fade: 0 }); p.v = 1.1 + (k % 4) * 0.25; });
+    view = [0.25, 0.2, 15.5, 1.0];
+  } else {
+    const n = Number(q.get('n') || 26);
+    for (let i = 0; i < n; i++) { const lane = i % 3, dir = i % 2 ? 1 : -1, p = addPerson(randomPerson(Number(q.get('seed') || 3) * 100 + i), -20 + ((i * 7.3) % 40), KERB - 0.8 - lane * 1.3 - (i % 5) * 0.12, dir > 0 ? -Math.PI / 2 : Math.PI / 2); p.dir = dir; p.s = 'walk'; p.v = 0.95 + ((i * 37) % 10) / 10 * 0.75; p.a.play('walk', { fade: 0 }); }
+    view = [Math.PI - 0.55, 0.16, 15, 1.1]; target.set(7, 0, KERB - 2);
+  }
+  if (m !== 'street') target.set(0, 0, m === 'range' ? 0 : 0);
+  stats();
+}
+
+// ---- PS1 output: 240 lines, tempera grade, 15-bit colour, fixed 4x4 ordered dither. No vertex snapping, no affine warp.
+const rt = new THREE.WebGLRenderTarget(320, 240, { magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: true }); rt.texture.colorSpace = THREE.LinearSRGBColorSpace;
+const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { t: { value: rt.texture } }, depthTest: false, depthWrite: false,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: `uniform sampler2D t; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){ vec3 c = texture2D(t, vUv).rgb;
+      c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+      float g = dot(c, vec3(0.299, 0.587, 0.114)); c = mix(vec3(g), c, 0.72);
+      c = max(c, vec3(0.115, 0.125, 0.12)); c = min(c, vec3(0.965, 0.945, 0.875));
+      c += (h(floor(gl_FragCoord.xy)) - 0.5) * 0.02;
+      const mat4 bayer = mat4(0.,8.,2.,10., 12.,4.,14.,6., 3.,11.,1.,9., 15.,7.,13.,5.);
+      ivec2 p = ivec2(mod(gl_FragCoord.xy, 4.0)); float d = (bayer[p.x][p.y] / 16.0 - 0.5) / 31.0;
+      gl_FragColor = vec4(floor((c + d) * 31.0 + 0.5) / 31.0, 1.0); }` }));
+const postScene = new THREE.Scene(); postScene.add(post); const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+// ---- camera
+let view = [0.5, 0.1, 5.2, 0.95]; const target = new THREE.Vector3();
+let drag = null;
+renderer.domElement.addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => { if (!drag) return; view[0] -= (e.clientX - drag[0]) * 0.006; view[1] = Math.max(-0.05, Math.min(1.45, view[1] + (e.clientY - drag[1]) * 0.005)); drag = [e.clientX, e.clientY]; });
+addEventListener('wheel', (e) => (view[2] = Math.max(1.2, Math.min(60, view[2] * (1 + e.deltaY * 0.001)))));
+function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(q.get('dpr') ? Number(q.get('dpr')) : Math.min(devicePixelRatio, 2)); renderer.setSize(w, h, false); const lines = Number(q.get('lines') || 240); rt.setSize(Math.round(lines * w / h), lines); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+if (q.get('ps1') === '0') $('ps1').checked = false;
+if (q.get('ui') === '0') $('ui').style.display = 'none';
+
+// ---- simulation
+const _g = (p) => (x, z) => { const c = Math.cos(p.c.rotation.y), s = Math.sin(p.c.rotation.y); return streetGround(p.c.position.x + x * c + z * s, p.c.position.z - x * s + z * c) - p.c.position.y; };
+function step(dt, time) {
+  const speed = Number($('speed').value);
+  if (mode === 'studio' && hero) {
+    const a = hero.a; a.update(dt, { speed, steer: Number($('steer').value) });
+    if (anim === 'walk' || anim === 'run' || anim === 'flee') cobble.offset.y -= speed * dt / 3; else if (a.done && anim === 'fall' && a.time > 2.2) setAnim('getup'); else if (a.done && (anim === 'getup' || anim === 'exit')) setAnim('idle'); else if (a.done && anim === 'enter' && a.time > 1.8) setAnim('exit');
+    car.userData.wheel.rotation.z = -Number($('steer').value) * 1.5;
+    if (helper) helper.visible = $('bones').checked; else if ($('bones').checked) { helper = new THREE.SkeletonHelper(hero.c); helper.material.depthTest = false; scene.add(helper); }
+  } else if (mode === 'range') { for (const p of people) p.a.update(dt, { speed: p.v }); }
+  else for (const p of people) {
+    let v = p.v;
+    if (p.s === 'flee') { v = 4.6; p.t -= dt; if (p.t <= 0) p.s = 'walk'; }
+    if (p.s === 'down') { v = 0; p.t -= dt; p.x += p.kx * dt; p.z += p.kz * dt; p.kx *= 1 - Math.min(1, dt * 5); p.kz *= 1 - Math.min(1, dt * 5); if (p.t <= 0 && p.a.state === 'fall') p.a.play('getup'); if (p.a.state === 'getup' && p.a.done) p.s = 'walk'; }
+    else { p.x += p.dir * v * dt; if (p.x > 22) p.x -= 44; if (p.x < -22) p.x += 44; p.a.play(p.s === 'flee' ? 'flee' : 'walk'); }
+    p.c.position.set(p.x, streetGround(p.x, p.z) * 0 + (p.z < KERB ? 0.15 : 0), p.z);
+    p.a.update(dt, { speed: v, ground: p.s === 'down' ? null : _g(p) });
+  }
+  if ($('spin').checked) view[0] += dt * 0.5;
+}
+function render() {
+  const [yaw, pitch, dist, ty] = view;
+  camera.position.set(target.x + Math.sin(yaw) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist, target.z - Math.cos(yaw) * Math.cos(pitch) * dist); camera.lookAt(target.x, ty, target.z);
+  if ($('ps1').checked) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); } else renderer.render(scene, camera);
+}
+setMode(mode);
+for (const [k, i] of [['yaw', 0], ['pitch', 1], ['dist', 2], ['ty', 3]]) if (q.get(k)) view[i] = Number(q.get(k));
+if (q.get('tx')) target.x = Number(q.get('tx')); if (q.get('tz')) target.z = Number(q.get('tz'));
+if (q.get('speed')) { $('speed').value = q.get('speed'); $('speedv').textContent = q.get('speed'); }
+if (q.get('variant')) { $('variant').value = q.get('variant'); setAnim(anim); }
+if (q.get('steer')) $('steer').value = q.get('steer');
+if (q.get('bones')) $('bones').checked = true;
+window.__people = () => people;
+if (q.get('t')) {                                                     // still frame for previews: advance to t seconds, draw once
+  const T = Number(q.get('t')); for (let t = 0; t < T; t += 1 / 60) step(1 / 60, t); step(0, T); render(); window.__ready = true;
+} else { let last = performance.now(); renderer.setAnimationLoop((now) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; step(dt, now / 1000); render(); window.__ready = true; }); }
+</script>
+</body>
+</html>

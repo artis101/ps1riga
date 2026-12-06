@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Riga Central Market (1990s) — PS1 viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; font: 12px monospace; color: #ddd; }
+  canvas { width: 100vw; height: 100vh; display: block; image-rendering: pixelated; }
+  #hud { position: fixed; left: 8px; top: 8px; background: #000a; padding: 6px 8px; line-height: 1.5; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://unpkg.com/three@0.187.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="hud">Rīgas Centrāltirgus · five pavilions · 1990s<br>
+drag: orbit · right-drag or WASD: move · wheel: zoom · [1–6] views<br>
+[P] PS1 effects <span id="ps1">on</span> · [R] low-res <span id="lr">on</span> · [L] market life · [G] surroundings<br>
+<span id="stats"></span></div>
+<script type="module">
+import * as THREE from 'three';
+import { createCentralMarket } from './central_market.js';
+
+const params = new URLSearchParams(location.search);
+const num = (k, d) => params.has(k) ? Number(params.get(k)) : d;
+let ps1 = params.get('ps1') !== '0', lowres = params.get('lowres') !== '0';
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const sky = new THREE.Color('#c3cdd0'); // flat, cool Baltic daylight (stand-in until the shared look lands)
+scene.background = sky;
+scene.fog = new THREE.Fog(sky, 380, 1500);
+const camera = new THREE.PerspectiveCamera(50, 4 / 3, 0.5, 2500);
+scene.add(new THREE.HemisphereLight('#e6ecee', '#7a7468', 1.9));
+const sun = new THREE.DirectionalLight('#fff3de', 1.9);
+sun.position.set(-120, 150, 160); // afternoon sun from the south-west
+scene.add(sun);
+
+// ---- PS1 shader tweaks: vertex snapping, affine texture warp, 15-bit colour with dither
+const uSnap = { value: new THREE.Vector2(160, 120) }, uOn = { value: 1 };
+function ps1ify(mat) {
+  const affine = mat.userData.affine !== false;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uSnap = uSnap; sh.uniforms.uOn = uOn;
+    sh.vertexShader = 'uniform vec2 uSnap; uniform float uOn; varying float vAffW;\n' + sh.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>
+       if (uOn > 0.5 && gl_Position.w > 0.2) {
+         vec4 c = gl_Position; c.xyz /= c.w;
+         c.xy = floor(c.xy * uSnap + 0.5) / uSnap;
+         gl_Position = vec4(c.xyz * c.w, c.w);
+       }
+       vAffW = ${affine ? 'uOn > 0.5 ? max(gl_Position.w, 0.001) : 1.0' : '1.0'};
+       #ifdef USE_MAP
+         vMapUv *= vAffW;
+       #endif`);
+    sh.fragmentShader = 'uniform float uOn; varying float vAffW;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>',
+        `#ifdef USE_MAP
+           vec4 sampledDiffuseColor = texture2D(map, vMapUv / vAffW);
+           diffuseColor *= sampledDiffuseColor;
+         #endif`)
+      .replace('#include <dithering_fragment>',
+        `#include <dithering_fragment>
+         if (uOn > 0.5) {
+           const mat4 bayer = mat4(0.,8.,2.,10., 12.,4.,14.,6., 3.,11.,1.,9., 15.,7.,13.,5.);
+           ivec2 p = ivec2(mod(gl_FragCoord.xy, 4.0));
+           float d = (bayer[p.x][p.y] / 16.0 - 0.5) / 31.0;
+           gl_FragColor.rgb = floor((gl_FragColor.rgb + d) * 31.0 + 0.5) / 31.0;
+         }`);
+  };
+  mat.customProgramCacheKey = () => (affine ? 'ps1-affine' : 'ps1-flat'); // three caches programs by callback source
+  mat.needsUpdate = true;
+}
+
+const market = createCentralMarket({ density: num('density', 1) });
+scene.add(market);
+const mats = new Set();
+scene.traverse((o) => o.material && mats.add(o.material));
+mats.forEach(ps1ify);
+const part = (n) => market.getObjectByName(n);
+if (params.get('life') === '0') part('life').visible = false;
+if (params.get('ctx') === '0') part('surroundings').visible = false;
+document.getElementById('stats').textContent = market.userData.triangles + ' triangles · ' + market.children.reduce((n, c) => n + c.children.length, 0) + ' draw calls';
+
+// ---- orbit camera with presets
+const VIEWS = {
+  1: [0, 6, 0, -0.75, 0.42, 330],       // whole ensemble from the south-west
+  2: [-50, 8, 95, 0.3, 0.1, 120],       // gable ends of the four halls over the open-air rows
+  3: [-105, 7, 120, 0.5, 0.03, 38],     // fish hall entrance
+  4: [75, 6, -75, -1.9, 0.25, 150],     // meat hall and the canal
+  5: [0, 0, 0, 0, 1.5, 560],            // plan view, north up
+  6: [20, 1.6, 40, 0.9, 0.02, 10],      // eye level among the stalls
+};
+const v0 = VIEWS[1];
+const target = new THREE.Vector3(num('tx', v0[0]), num('ty', v0[1]), num('tz', v0[2]));
+let yaw = num('yaw', v0[3]), pitch = num('pitch', v0[4]), dist = num('dist', v0[5]);
+function setView(v) { target.set(v[0], v[1], v[2]); yaw = v[3]; pitch = v[4]; dist = v[5]; }
+if (params.has('view')) setView(VIEWS[params.get('view')] || v0);
+let drag = null; const keys = {};
+renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY, e.button]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
+  if (drag[2] === 2) { const k = dist * 0.002; target.x -= (Math.cos(yaw) * dx + Math.sin(yaw) * dy) * k; target.z -= (-Math.sin(yaw) * dx + Math.cos(yaw) * dy) * k; }
+  else { yaw -= dx * 0.005; pitch = Math.max(-0.05, Math.min(1.5, pitch + dy * 0.005)); }
+  drag[0] = e.clientX; drag[1] = e.clientY;
+});
+addEventListener('wheel', (e) => (dist = Math.max(4, Math.min(700, dist * (1 + e.deltaY * 0.001)))));
+addEventListener('keyup', (e) => (keys[e.key.toLowerCase()] = false));
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase(); keys[k] = true;
+  if (k === 'p') { ps1 = !ps1; document.getElementById('ps1').textContent = ps1 ? 'on' : 'off'; }
+  if (k === 'r') { lowres = !lowres; document.getElementById('lr').textContent = lowres ? 'on' : 'off'; resize(); }
+  if (k === 'l') part('life').visible = !part('life').visible;
+  if (k === 'g') { part('surroundings').visible = !part('surroundings').visible; part('backdrop').visible = part('surroundings').visible; }
+  if (VIEWS[k]) setView(VIEWS[k]);
+});
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  if (lowres) { const lh = num('lh', 240), lw = Math.round(lh * w / h); renderer.setPixelRatio(1); renderer.setSize(lw, lh, false); uSnap.value.set(lw / 2, lh / 2); }
+  else { renderer.setPixelRatio(devicePixelRatio); renderer.setSize(w, h, false); uSnap.value.set(w, h); }
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+renderer.setAnimationLoop(() => {
+  uOn.value = ps1 ? 1 : 0;
+  const sp = dist * 0.012, f = (keys.w ? 1 : 0) - (keys.s ? 1 : 0), s = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+  target.x += (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp; target.z += (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp;
+  camera.position.set(target.x + Math.sin(yaw) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(target);
+  renderer.render(scene, camera);
+  window.__frames = (window.__frames || 0) + 1;
+});
+</script>
+</body>
+</html>

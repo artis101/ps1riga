@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="lv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Rīga 1994</title>
+<style>
+html,body{margin:0;height:100%;background:#1d1f1e;overflow:hidden;font-family:"Courier New",ui-monospace,monospace;color:#f1ecd9}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated;image-rendering:crisp-edges;display:block;touch-action:none;cursor:crosshair}
+.hud{position:fixed;font-size:13px;letter-spacing:.06em;text-shadow:1px 1px 0 #1d1f1e,-1px -1px 0 #1d1f1e,1px -1px 0 #1d1f1e,-1px 1px 0 #1d1f1e;pointer-events:none}
+#cards{left:12px;top:10px}#cards span{color:#cfc6a6;margin-right:3px}#cards span.on{color:#e9d9a0}
+#compass{right:12px;top:10px;text-align:right}
+#toast{left:0;right:0;top:22%;text-align:center;font-size:15px;line-height:1.6;opacity:0;transition:opacity .9s steps(4)}
+#toast.show{opacity:1}#toast b{font-size:20px;letter-spacing:.18em;color:#f4ead0}
+#help{left:0;right:0;bottom:10px;text-align:center;font-size:12px;opacity:.92;transition:opacity .6s}
+#help.dim{opacity:.45}#help b{color:#e9d9a0}
+#fps{left:12px;top:30px;font-size:11px}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;letter-spacing:.12em}
+@media (pointer:coarse){#help .desk{display:none}}@media (pointer:fine){#help .touch{display:none}}
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js", "lm/": "../landmarks/", "veh/": "../vehicles/", "chr/": "../characters/" } }
+</script>
+</head>
+<body>
+<canvas id="gl" aria-label="Old Rīga in 1994, a walkable low-poly scene"></canvas>
+<div id="load">Rīga 1994…</div>
+<div class="hud" id="cards"></div>
+<div class="hud" id="compass"></div>
+<div class="hud" id="toast"></div>
+<div class="hud" id="help" hidden><span class="desk"><b>CLICK</b> to look · <b>WASD</b> walk · <b>SHIFT</b> run · <b>M</b> map · <b>F</b> fly (<b>Q/E</b>) · <b>P</b> PS1 grade · <b>`</b> stats</span><span class="touch">left thumb walks · right thumb looks</span></div>
+<div class="hud" id="fps" hidden></div>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VAZ-2108 Samara — PS1 / Colville viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #c3c4bd; overflow: hidden; font: 12px monospace; color: #222; }
+  canvas { width: 100vw; height: 100vh; display: block; image-rendering: pixelated; }
+  #hud { position: fixed; left: 8px; top: 8px; background: #f2efe4cc; padding: 6px 8px; line-height: 1.5; }
+  body.clean #hud { display: none; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "../vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="hud">VAZ-2108 Samara · 3-door · <span id="tris"></span> triangles<br>
+drag: orbit · wheel: zoom · [C] colour <span id="col"></span> · [D] drive · [space] turntable<br>
+[P] Colville grade + dither <span id="pp">on</span> · [R] 240p <span id="lr">on</span></div>
+<script type="module">
+import * as THREE from 'three';
+import { createVaz2108, VAZ_COLORS } from './vaz2108.js';
+
+const q = new URLSearchParams(location.search);
+if (q.get('clean') === '1') document.body.classList.add('clean');
+let post = q.get('post') !== '0', lowres = q.get('lowres') !== '0', spin = q.get('spin') === '1', drive = q.get('drive') === '1';
+const colors = Object.keys(VAZ_COLORS);
+let colorIx = Math.max(0, colors.indexOf(q.get('color') || 'cherry'));
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, depth: true });
+document.body.appendChild(renderer.domElement);
+const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+
+// ---- light and air from art-direction/README.md (pale winter afternoon)
+const scene = new THREE.Scene();
+scene.background = lin(0.76, 0.77, 0.74);
+scene.fog = new THREE.Fog(lin(0.76, 0.77, 0.74), 10, 170);
+scene.add(new THREE.HemisphereLight(lin(0.60, 0.63, 0.68), lin(0.42, 0.42, 0.40), Math.PI));
+const sun = new THREE.DirectionalLight(lin(0.62, 0.56, 0.44), Math.PI);
+sun.position.set(-0.45, 0.50, 0.74).multiplyScalar(20);
+scene.add(sun);
+const camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.2, 400);
+
+// ---- Colville grade + 15-bit ordered dither, patched into every Lambert material (no vertex snap, no affine warp)
+const uPost = { value: 1 };
+function colvillePatch(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uPost = uPost;
+    sh.fragmentShader = 'uniform float uPost;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `
+      #include <dithering_fragment>
+      if (uPost > 0.5) {
+        vec3 c = gl_FragColor.rgb;
+        float l = dot(c, vec3(0.299, 0.587, 0.114));
+        c = mix(vec3(l), c, 0.62);                                    // saturation to 62%
+        c = mix(vec3(0.115, 0.125, 0.12), vec3(0.965, 0.945, 0.875), c); // lifted blacks, cream whites
+        c += vec3(-0.012, 0.0, 0.018) * (1.0 - l) + vec3(0.012, 0.006, -0.012) * l; // cool shadows, warm lights
+        ivec2 p = ivec2(mod(gl_FragCoord.xy, 4.0));
+        const mat4 bayer = mat4(0.,8.,2.,10., 12.,4.,14.,6., 3.,11.,1.,9., 15.,7.,13.,5.);
+        float st = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453); // fixed stipple
+        c *= 1.0 + (st - 0.5) * 0.035;
+        float d = (bayer[p.x][p.y] / 16.0 - 0.5) / 31.0;
+        gl_FragColor.rgb = floor((c + d) * 31.0 + 0.5) / 31.0;
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'colville-' + mat.type + (mat.alphaTest > 0 ? '-cut' : '');
+  mat.needsUpdate = true;
+}
+
+// ---- ground: grey winter asphalt with a painted kerb line, split away from the car shadow (no coplanar faces)
+function asphaltTex() {
+  const n = 64, d = new Uint8Array(n * n * 4);
+  let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n * n; i++) {
+    const k = 0.80 + r() * 0.16 - (r() < 0.04 ? 0.15 : 0);
+    d[i * 4] = 118 * k; d[i * 4 + 1] = 118 * k; d[i * 4 + 2] = 112 * k; d[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.generateMipmaps = true;
+  t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(60, 60); t.needsUpdate = true; return t;
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshLambertMaterial({ map: asphaltTex() }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const snow = new THREE.Mesh(new THREE.BoxGeometry(160, 0.14, 3), new THREE.MeshLambertMaterial({ color: lin(0.95, 0.96, 1.0) }));
+snow.position.set(0, 0.06, 3.9); scene.add(snow);   // a kerb with old snow behind the car
+
+let car;
+function build() {
+  if (car) scene.remove(car);
+  car = createVaz2108({ color: colors[colorIx] });
+  scene.add(car);
+  car.traverse((o) => o.material && colvillePatch(o.material));
+  document.getElementById('col').textContent = colors[colorIx];
+  document.getElementById('tris').textContent = car.userData.triangles;
+}
+colvillePatch(ground.material); colvillePatch(snow.material);
+build();
+document.getElementById('pp').textContent = post ? 'on' : 'off';
+document.getElementById('lr').textContent = lowres ? 'on' : 'off';
+// ?lineup=1: every factory colour parked in a row along the kerb (for the colour preview)
+if (q.get('lineup') === '1') {
+  scene.remove(car);
+  colors.forEach((c, i) => {
+    const k = createVaz2108({ color: c, plate: 'RA-' + (2101 + i) });
+    k.position.set((i - (colors.length - 1) / 2) * 2.5, 0, 0); k.rotation.y = Math.PI - 0.45;
+    k.traverse((o) => o.material && colvillePatch(o.material)); scene.add(k);
+  });
+}
+
+// ---- orbit camera
+const target = new THREE.Vector3(0, 0.62, 0);
+let yaw = Number(q.get('yaw') ?? -2.35), pitch = Number(q.get('pitch') ?? 0.18), dist = Number(q.get('dist') ?? 7.5);
+if (q.get('fov')) camera.fov = Number(q.get('fov'));
+let dragging = null;
+addEventListener('pointerdown', (e) => (dragging = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (dragging = null));
+addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  yaw -= (e.clientX - dragging[0]) * 0.006; pitch = Math.max(-0.05, Math.min(1.4, pitch + (e.clientY - dragging[1]) * 0.006));
+  dragging = [e.clientX, e.clientY];
+});
+addEventListener('wheel', (e) => (dist = Math.max(2.5, Math.min(40, dist * (1 + e.deltaY * 0.001)))));
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'c') { colorIx = (colorIx + 1) % colors.length; build(); }
+  if (k === 'p') { post = !post; document.getElementById('pp').textContent = post ? 'on' : 'off'; }
+  if (k === 'r') { lowres = !lowres; document.getElementById('lr').textContent = lowres ? 'on' : 'off'; resize(); }
+  if (k === ' ') spin = !spin;
+  if (k === 'd') drive = !drive;
+});
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  if (lowres) { const lh = 240; renderer.setPixelRatio(1); renderer.setSize(Math.round(lh * w / h), lh, false); }
+  else { renderer.setPixelRatio(devicePixelRatio); renderer.setSize(w, h, false); }
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+let last = performance.now(), roll = 0, steer = 0;
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  uPost.value = post ? 1 : 0;
+  if (spin) yaw += dt * 0.35;
+  // gentle drive in place: wheels roll and the front wheels steer back and forth
+  if (drive) { roll -= dt * 6 / car.userData.wheelRadius * 0.5; steer = Math.sin(now / 1400) * 0.35; }
+  for (const w of car.userData.wheels) w.object.rotation.set(roll, w.front ? steer : 0, 0, 'YXZ');
+  camera.position.set(target.x + Math.sin(yaw) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(target);
+  renderer.render(scene, camera);
+  window.__frames = (window.__frames || 0) + 1;
+});
+</script>
+</body>
+</html>

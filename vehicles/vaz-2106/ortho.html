@@ -1,0 +1,23 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script></head><body>
+<script type="module">
+import * as THREE from 'three';
+import { createVaz2106 } from './vaz2106.js';
+const q = new URLSearchParams(location.search), view = q.get('v') || 'side', W = +(q.get('w') || 1400), H = +(q.get('h') || 600);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H); document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color(0xffffff);
+s.add(new THREE.HemisphereLight(0xffffff, 0x888888, 2.2)); const d = new THREE.DirectionalLight(0xffffff, 1.4); d.position.set(-3, 5, -4); s.add(d);
+const car = createVaz2106({ color: q.get('color') || 'pale-blue', shadow: false, dirt: 0 }); s.add(car);
+const m = +(q.get('m') || 2.25), a = W / H; // half-width in metres
+const cam = new THREE.OrthographicCamera(-m, m, m / a, -m / a, 0.1, 100);
+const at = new THREE.Vector3(0, m / a - 0.1, 0);
+if (view === 'side') { cam.position.set(-20, at.y, 0); }
+if (view === 'sideR') { cam.position.set(20, at.y, 0); }
+if (view === 'front') { cam.position.set(0, at.y, -20); }
+if (view === 'rear') { cam.position.set(0, at.y, 20); }
+if (view === 'top') { cam.position.set(0, 20, 0); cam.up.set(-1, 0, 0); at.set(0, 0, 0); }
+cam.lookAt(at.x, at.y, at.z);
+// ground line and mm grid ticks
+const g = new THREE.Group(); s.add(g);
+r.render(s, cam); window.__done = true;
+</script></body></html>

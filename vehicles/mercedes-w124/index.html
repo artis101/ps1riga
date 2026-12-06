@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Mercedes W124 — Rīga 1994 vehicle viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #20242a; overflow: hidden; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #e8e4da; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; touch-action: none; }
+  #ui { position: fixed; top: 10px; left: 10px; background: rgba(16,18,22,0.82); padding: 10px 12px; border: 1px solid #444; max-width: 300px; }
+  #ui h1 { font-size: 14px; margin: 0 0 4px; }
+  #ui p { margin: 0 0 8px; color: #b9b3a6; }
+  #ui button { font: inherit; background: #33383f; color: #e8e4da; border: 1px solid #555; padding: 3px 7px; margin: 2px 2px 2px 0; cursor: pointer; }
+  #ui button:hover { background: #454b54; }
+  #ui label { display: block; margin: 3px 0; cursor: pointer; }
+  #stats { color: #8f8a80; margin-top: 6px; }
+  .sw { display: inline-block; width: 18px; height: 18px; border: 1px solid #777; margin: 2px; cursor: pointer; vertical-align: middle; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="ui">
+  <h1>Mercedes-Benz W124 · saloon</h1>
+  <p>Low-poly model for Rīga 1994. All geometry and textures generated in code, no badges. Drag to orbit, scroll to zoom.</p>
+  <div id="views"></div>
+  <div id="paints"></div>
+  <label><input type="checkbox" id="ps1" checked> PS1 look (240p, Colville grade, dither)</label>
+  <label><input type="checkbox" id="drive"> Roll the wheels</label>
+  <label><input type="checkbox" id="spin"> Auto-rotate</label>
+  <div id="stats"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { createMercedesW124, W124_PAINTS, spinWheels, steer } from './mercedes-w124.js';
+
+const q = new URLSearchParams(location.search);
+if (q.get('ui') === '0') document.getElementById('ui').style.display = 'none';
+
+// ---- Colville tokens (display-space, same values as art-direction/colville-ps1.js STYLE)
+const ST = {
+  ambient: [0.60, 0.63, 0.68], sunCol: [0.62, 0.56, 0.44], sunDir: new THREE.Vector3(-0.45, 0.50, 0.74).normalize(),
+  fog: [0.76, 0.77, 0.74], fogNear: 10, fogFar: 170, horizon: [0.86, 0.85, 0.80], zenith: [0.40, 0.54, 0.68],
+};
+const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, depth: true });
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // Colville pipeline works in display values
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.BasicShadowMap;          // crisp shadow shapes
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(new THREE.Color().setRGB(...ST.fog), ST.fogNear, ST.fogFar);
+const camera = new THREE.PerspectiveCamera(45, 4 / 3, 0.2, 300);
+
+// lights: three's Lambert divides by PI, so intensity PI gives the token value 1:1
+scene.add(new THREE.AmbientLight(new THREE.Color().setRGB(...ST.ambient), Math.PI));
+const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(...ST.sunCol), Math.PI);
+sun.position.copy(ST.sunDir).multiplyScalar(20);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 50 });
+sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.02;
+scene.add(sun);
+
+// sky dome: vertical gradient horizon -> zenith
+{
+  const g = new THREE.SphereGeometry(200, 16, 8);
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { h: { value: new THREE.Color().setRGB(...ST.horizon) }, z: { value: new THREE.Color().setRGB(...ST.zenith) } },
+    vertexShader: 'varying float vY; void main(){ vY = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: 'uniform vec3 h; uniform vec3 z; varying float vY; void main(){ gl_FragColor = vec4(mix(h, z, clamp(pow(max(vY,0.),0.6),0.,1.)),1.); }',
+  });
+  scene.add(new THREE.Mesh(g, m));
+}
+
+// ground: worn asphalt with a cobbled gutter band and snow-dusted edges (all procedural)
+function groundTex() {
+  const n = 64, d = new Uint8Array(n * n * 4);
+  let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let v = 128 + (r() - 0.5) * 22;
+    if (r() < 0.04) v -= 26;
+    if ((x * 7 + y * 3) % 61 === 0) v += 18;
+    const i = (y * n + x) * 4; d[i] = v; d[i + 1] = v * 1.01; d[i + 2] = v * 0.99; d[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.generateMipmaps = true;
+  t.repeat.set(40, 40); t.needsUpdate = true; return t;
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshLambertMaterial({ map: groundTex(), color: new THREE.Color().setRGB(0.78, 0.78, 0.76) }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+scene.add(ground);
+// kerb + pavement on one side, split from the road (no coplanar overlap)
+{
+  const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.14, 120), new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(0.72, 0.71, 0.68) }));
+  kerb.position.set(-2.6, 0.07, 0); kerb.castShadow = kerb.receiveShadow = true; scene.add(kerb);
+  const pav = new THREE.Mesh(new THREE.BoxGeometry(4, 0.12, 120), new THREE.MeshLambertMaterial({ color: new THREE.Color().setRGB(0.80, 0.79, 0.75) }));
+  pav.position.set(-4.75, 0.06, 0); pav.receiveShadow = true; scene.add(pav);
+}
+
+// ---- the car
+let car = createMercedesW124({ paint: q.get('paint') || 'silver' });
+scene.add(car);
+const stats = document.getElementById('stats');
+const showStats = () => stats.textContent = `${car.userData.triangles} triangles · 1 draw material · 256² atlas`;
+showStats();
+
+const pal = document.getElementById('paints');
+for (const [k, c] of Object.entries(W124_PAINTS)) {
+  const b = document.createElement('span'); b.className = 'sw'; b.title = k;
+  b.style.background = `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
+  b.onclick = () => { const rot = car.rotation.y; scene.remove(car); car = createMercedesW124({ paint: k }); car.rotation.y = rot; scene.add(car); };
+  pal.appendChild(b);
+}
+
+// ---- simple orbit camera
+const orbit = { yaw: 0.75, pitch: 0.16, dist: 7.5, target: new THREE.Vector3(0, 0.7, 0) };
+const VIEWS = {
+  'front ¾': { yaw: -2.45, pitch: 0.14, dist: 7.2 },
+  'rear ¾':  { yaw: 0.75,  pitch: 0.16, dist: 7.5 },
+  side:      { yaw: -1.5708, pitch: 0.05, dist: 7.8 },
+  front:     { yaw: Math.PI, pitch: 0.06, dist: 6.2 },
+  rear:      { yaw: 0, pitch: 0.08, dist: 6.2 },
+  top:       { yaw: -1.5708, pitch: 1.35, dist: 8.5 },
+  street:    { yaw: -2.0, pitch: 0.02, dist: 4.6, ty: 1.55 },
+};
+const vdiv = document.getElementById('views');
+for (const k of Object.keys(VIEWS)) {
+  const b = document.createElement('button'); b.textContent = k; b.onclick = () => setView(k); vdiv.appendChild(b);
+}
+function setView(k) { const v = VIEWS[k]; if (!v) return; Object.assign(orbit, { yaw: v.yaw, pitch: v.pitch, dist: v.dist }); orbit.target.y = v.ty ?? 0.7; }
+setView(q.get('view') || 'front ¾');
+if (q.get('yaw')) orbit.yaw = +q.get('yaw');
+if (q.get('pitch')) orbit.pitch = +q.get('pitch');
+if (q.get('dist')) orbit.dist = +q.get('dist');
+if (q.get('steer')) steer(car, +q.get('steer'));
+
+let drag = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; renderer.domElement.setPointerCapture(e.pointerId); });
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  orbit.yaw -= (e.clientX - drag[0]) * 0.008; orbit.pitch = Math.min(1.5, Math.max(-0.05, orbit.pitch + (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY];
+});
+renderer.domElement.addEventListener('pointerup', () => drag = null);
+renderer.domElement.addEventListener('wheel', (e) => { orbit.dist = Math.min(40, Math.max(2.5, orbit.dist * (1 + Math.sign(e.deltaY) * 0.1))); e.preventDefault(); }, { passive: false });
+
+// ---- 240-line render + Colville post pass (saturation 62%, lifted blacks, cream whites, fixed stipple, 15-bit dither)
+const rt = new THREE.WebGLRenderTarget(320, 240, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+const post = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms: { t: { value: rt.texture }, res: { value: new THREE.Vector2(320, 240) } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: `
+    uniform sampler2D t; uniform vec2 res; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec2 px = floor(vUv * res);
+      vec3 c = texture2D(t, (px + 0.5) / res).rgb;
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(vec3(l), c, 0.62);
+      c = mix(vec3(0.115, 0.125, 0.12), vec3(0.965, 0.945, 0.875), c);
+      c += (l - 0.5) * vec3(0.035, 0.012, -0.03);
+      c += (hash(px) - 0.5) * 0.035;
+      int i = int(mod(px.x, 4.)), j = int(mod(px.y, 4.));
+      float b[16]; b[0]=0.;b[1]=8.;b[2]=2.;b[3]=10.;b[4]=12.;b[5]=4.;b[6]=14.;b[7]=6.;b[8]=3.;b[9]=11.;b[10]=1.;b[11]=9.;b[12]=15.;b[13]=7.;b[14]=13.;b[15]=5.;
+      float d = 0.;
+      for (int k = 0; k < 16; k++) if (k == j * 4 + i) d = b[k];
+      c = floor(c * 31. + d / 16.) / 31.;
+      gl_FragColor = vec4(c, 1.);
+    }`,
+  depthTest: false, depthWrite: false,
+}));
+const postScene = new THREE.Scene(); postScene.add(post);
+const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+const ps1Box = document.getElementById('ps1');
+if (q.get('ps1') === '0') ps1Box.checked = false;
+const spinBox = document.getElementById('spin'), driveBox = document.getElementById('drive');
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(q.get('dpr') ? +q.get('dpr') : devicePixelRatio);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  const lh = 240, lw = Math.round(lh * w / h);
+  rt.setSize(lw, lh); post.material.uniforms.res.value.set(lw, lh);
+}
+addEventListener('resize', resize); resize();
+
+let last = performance.now(), frames = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (spinBox.checked) orbit.yaw += dt * 0.3;
+  if (driveBox.checked) spinWheels(car, dt * 4);
+  const cp = Math.cos(orbit.pitch);
+  camera.position.set(orbit.target.x + Math.sin(orbit.yaw) * cp * orbit.dist, orbit.target.y + Math.sin(orbit.pitch) * orbit.dist, orbit.target.z + Math.cos(orbit.yaw) * cp * orbit.dist);
+  camera.lookAt(orbit.target);
+  if (ps1Box.checked) {
+    renderer.setRenderTarget(rt); renderer.render(scene, camera);
+    renderer.setRenderTarget(null); renderer.render(postScene, postCam);
+  } else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
+  if (++frames === 3) window.__ready = true;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

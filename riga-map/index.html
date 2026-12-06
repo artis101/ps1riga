@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Old Riga low-poly map prototype</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d12; overflow: hidden; font-family: "Courier New", ui-monospace, monospace; color: #e8e2c8; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; display: block; touch-action: none; cursor: grab; }
+  #hud { position: fixed; left: 10px; top: 10px; max-width: 330px; background: rgba(8, 10, 20, .78); border: 2px solid #e8e2c8; padding: 8px 10px; font-size: 12px; line-height: 1.45; }
+  #hud h1 { font-size: 14px; margin: 0 0 4px; letter-spacing: 1px; color: #ffd75e; }
+  #hud p { margin: 4px 0; }
+  #bar { position: fixed; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 20px); }
+  button { font: inherit; font-size: 12px; background: #1b2140; color: #e8e2c8; border: 2px solid #e8e2c8; padding: 6px 9px; cursor: pointer; }
+  button[aria-pressed="true"] { background: #ffd75e; color: #151515; }
+  button:focus-visible { outline: 2px solid #5ee0ff; outline-offset: 2px; }
+  .lbl { position: fixed; transform: translate(-50%, -100%); background: #c2187a; color: #fff; font-size: 11px; padding: 1px 5px; white-space: nowrap; pointer-events: none; border: 1px solid #fff; }
+  #legend span { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 8px; vertical-align: middle; border: 1px solid #000; }
+  #legend { display: none; }
+  #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; pointer-events: none; }
+  @media (max-width: 560px) { #hud { max-width: 220px; font-size: 11px; } #hud .more { display: none; } }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Low-poly 3D model of Riga Old Town"></canvas>
+<div id="msg">Loading map data…</div>
+<div id="hud">
+  <h1>VECRĪGA · MAP PROTOTYPE</h1>
+  <p id="stats"></p>
+  <p class="more" id="help">Drag to orbit, scroll or pinch to zoom, right-drag or WASD to move.</p>
+  <p id="legend">Height source:<span style="background:#4fbf6b"></span>measured<span style="background:#e6c84a"></span>from floor count<span style="background:#d9534f"></span>guessed</p>
+  <p class="more" style="opacity:.7">Geometry © OpenStreetMap contributors, via Overture Maps (ODbL).</p>
+</div>
+<div id="bar">
+  <button id="bOrbit" aria-pressed="true">Bird's eye</button>
+  <button id="bWalk" aria-pressed="false">Street level</button>
+  <button id="bSrc" aria-pressed="false">Show height sources</button>
+  <button id="bLm" aria-pressed="true">Landmark placeholders</button>
+  <button id="bSpin" aria-pressed="true">Auto-rotate</button>
+</div>
+<div id="labels"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.getElementById('view');
+  var msg = document.getElementById('msg');
+  if (!window.THREE) { msg.textContent = 'Could not load the 3D library.'; return; }
+
+  var SKY = 0x8f9aa8;
+  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: false });
+  renderer.setPixelRatio(1);
+  renderer.setClearColor(SKY);
+  var scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(SKY, 250, 1500);
+  var camera = new THREE.PerspectiveCamera(55, 1, 0.5, 4000);
+  var RES = new THREE.Vector2(320, 240);
+
+  function resize() {
+    var w = window.innerWidth, h = window.innerHeight;
+    var s = Math.max(1, Math.round(h / 300));           // roughly 300 lines tall, like a 90s console
+    RES.set(Math.round(w / s), Math.round(h / s));
+    renderer.setSize(RES.x, RES.y, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize); resize();
+
+  // PS1-style vertex snapping: vertices jump to a coarse screen grid.
+  function ps1(mat) {
+    mat.onBeforeCompile = function (sh) {
+      sh.uniforms.uRes = { value: RES };
+      sh.vertexShader = 'uniform vec2 uRes;\n' + sh.vertexShader.replace('#include <project_vertex>',
+        '#include <project_vertex>\n vec2 g = uRes * 0.5; gl_Position.xy = floor(gl_Position.xy / gl_Position.w * g + 0.5) / g * gl_Position.w;');
+    };
+    return mat;
+  }
+
+  // Tiny generated facade texture: one window bay per tile.
+  function facadeTexture() {
+    var c = document.createElement('canvas'); c.width = c.height = 32;
+    var x = c.getContext('2d');
+    x.fillStyle = '#e9e9e9'; x.fillRect(0, 0, 32, 32);
+    for (var i = 0; i < 90; i++) { var v = 200 + (i * 37 % 40); x.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')'; x.fillRect((i * 13) % 32, (i * 29) % 32, 2, 1); }
+    x.fillStyle = '#c9c9c9'; x.fillRect(0, 29, 32, 3);
+    x.fillStyle = '#f6f6f6'; x.fillRect(9, 6, 14, 19);
+    x.fillStyle = '#2a3140'; x.fillRect(10, 7, 12, 17);
+    x.fillStyle = '#5b6b86'; x.fillRect(10, 7, 5, 8);
+    x.fillStyle = '#f6f6f6'; x.fillRect(15, 7, 2, 17); x.fillRect(10, 14, 12, 1);
+    var t = new THREE.CanvasTexture(c);
+    t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+
+  var WALLS = [[0.86, 0.80, 0.62], [0.83, 0.74, 0.60], [0.78, 0.66, 0.60], [0.70, 0.74, 0.66], [0.74, 0.74, 0.72], [0.88, 0.84, 0.74], [0.66, 0.62, 0.56], [0.80, 0.70, 0.52]];
+  var ROOFS = [[0.62, 0.27, 0.20], [0.55, 0.24, 0.18], [0.38, 0.40, 0.42], [0.30, 0.38, 0.34], [0.47, 0.22, 0.18]];
+  var SRC = { r: [0.31, 0.75, 0.42], f: [0.90, 0.78, 0.29], g: [0.85, 0.33, 0.31] };
+  var LMC = [0.76, 0.09, 0.48];
+  var SUN = [0.55, 0.75, 0.35];  // light direction in map space (east, up, north), roughly normalised
+
+  function Buf() { this.p = []; this.c = []; this.c2 = []; this.u = []; }
+  Buf.prototype.v = function (x, h, y, col, col2, sh, u, v) {
+    this.p.push(x, h, -y);
+    this.c.push(col[0] * sh, col[1] * sh, col[2] * sh);
+    this.c2.push(col2[0] * sh, col2[1] * sh, col2[2] * sh);
+    this.u.push(u || 0, v || 0);
+  };
+  Buf.prototype.mesh = function (mat) {
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
+    g.userData.c1 = g.attributes.color; g.userData.c2 = new THREE.Float32BufferAttribute(this.c2, 3);
+    return new THREE.Mesh(g, mat);
+  };
+  function pts(a) { var r = []; for (var i = 0; i < a.length; i += 2) r.push(new THREE.Vector2(a[i], a[i + 1])); return r; }
+  function shade(nx, ny, nz) { var d = nx * SUN[0] + ny * SUN[1] + nz * SUN[2]; return 0.62 + 0.38 * Math.max(-0.4, d); }
+  function triShade(a, b, c) {       // a,b,c: [x, h, y] in map space
+    var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    var l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+    return shade(nx / l, ny / l, nz / l);
+  }
+
+  function wallRing(buf, ring, y0, y1, col, col2) {
+    var n = ring.length, floors = Math.max(1, Math.round((y1 - y0) / 3.3));
+    for (var i = 0; i < n; i++) {
+      var a = ring[i], b = ring[(i + 1) % n], dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy);
+      if (len < 0.05) continue;
+      var sh = shade(dy / len, 0, -dx / len), bays = Math.max(1, Math.round(len / 3.4));
+      if (len < 1.6) bays = 0.001;
+      buf.v(a.x, y0, a.y, col, col2, sh, 0, 0); buf.v(b.x, y0, b.y, col, col2, sh, bays, 0); buf.v(b.x, y1, b.y, col, col2, sh, bays, floors);
+      buf.v(a.x, y0, a.y, col, col2, sh, 0, 0); buf.v(b.x, y1, b.y, col, col2, sh, bays, floors); buf.v(a.x, y1, a.y, col, col2, sh, 0, floors);
+    }
+  }
+  function flat(buf, outer, holes, hOuter, hInner, col, col2) {
+    // Triangulates a polygon with holes. Outer vertices sit at hOuter, hole vertices at hInner (gives sloped roofs).
+    var tris = THREE.ShapeUtils.triangulateShape(outer, holes), all = outer.slice();
+    holes.forEach(function (h) { all = all.concat(h); });
+    var no = outer.length;
+    tris.forEach(function (t) {
+      var q = t.map(function (i) { return [all[i].x, i < no ? hOuter : hInner, all[i].y]; });
+      var sh = hOuter === hInner ? shade(0, 1, 0) : triShade(q[0], q[1], q[2]);
+      q.forEach(function (p) { buf.v(p[0], p[1], p[2], col, col2, sh); });
+    });
+  }
+
+  function build(D) {
+    var walls = new Buf(), roofs = new Buf(), lmBuf = new Buf(), groundB = new Buf();
+    var labels = {};
+    D.buildings.forEach(function (b) {
+      var outer = pts(b.o), holes = (b.h || []).map(pts);
+      var wc = WALLS[Math.floor(b.s * 97) % WALLS.length], rc = ROOFS[Math.floor(b.s * 53) % ROOFS.length], sc = SRC[b.src];
+      var wbuf = walls, rbuf = roofs;
+      if (b.lm) { wc = rc = LMC; wbuf = rbuf = lmBuf; }
+      var top = b.ht, base = b.mh || 0;
+      if (b.spire) {
+        var body = Math.max(base, top - b.spire), cx = 0, cy = 0;
+        outer.forEach(function (p) { cx += p.x; cy += p.y; }); cx /= outer.length; cy /= outer.length;
+        if (body > base) wallRing(wbuf, outer, base, body, wc, sc);
+        var cc = b.lm ? LMC : [0.33, 0.50, 0.42];
+        for (var i = 0; i < outer.length; i++) {
+          var a = outer[i], c = outer[(i + 1) % outer.length];
+          var sh = triShade([a.x, body, a.y], [c.x, body, c.y], [cx, top, cy]);
+          rbuf.v(a.x, body, a.y, cc, sc, sh); rbuf.v(c.x, body, c.y, cc, sc, sh); rbuf.v(cx, top, cy, cc, sc, sh);
+        }
+      } else {
+        wallRing(wbuf, outer, base, top, wc, sc);
+        holes.forEach(function (h) { wallRing(wbuf, h, base, top, wc, sc); });
+        if (b.ri) {
+          var inner = pts(b.ri).reverse();
+          flat(rbuf, outer, [inner], top, top + b.rh, rc, sc);
+          flat(rbuf, pts(b.ri), [], top + b.rh, top + b.rh, rc, sc);
+        } else {
+          flat(rbuf, outer, holes, top, top, b.lm ? LMC : (top < 6 ? [0.36, 0.36, 0.38] : rc), sc);
+        }
+      }
+      if (b.lm) {
+        var L = labels[b.lm] || (labels[b.lm] = { x: 0, y: 0, n: 0, h: 0 });
+        outer.forEach(function (p) { L.x += p.x; L.y += p.y; L.n++; }); L.h = Math.max(L.h, top);
+      }
+    });
+
+    // Ground layers
+    var B = D.bounds, pad = 900;
+    var gcol = [0.42, 0.40, 0.38];
+    flat(groundB, [new THREE.Vector2(B[0] - pad, B[1] - pad), new THREE.Vector2(B[2] + pad, B[1] - pad), new THREE.Vector2(B[2] + pad, B[3] + pad), new THREE.Vector2(B[0] - pad, B[3] + pad)], [], -0.3, -0.3, [0.36, 0.37, 0.36], [0.2, 0.2, 0.2]);
+    flat(groundB, [new THREE.Vector2(B[0], B[1]), new THREE.Vector2(B[2], B[1]), new THREE.Vector2(B[2], B[3]), new THREE.Vector2(B[0], B[3])], [], 0, 0, gcol, [0.25, 0.25, 0.27]);
+    function layer(list, h, colf) {
+      list.forEach(function (g) { try { var c = colf(g); flat(groundB, pts(g.o), (g.h || []).map(pts), h, h, c, [c[0] * 0.6, c[1] * 0.6, c[2] * 0.6]); } catch (e) {} });
+    }
+    layer(D.green, 0.12, function (g) { return g.k ? [0.30, 0.43, 0.26] : [0.36, 0.48, 0.28]; });
+    layer(D.water, 0.2, function () { return [0.22, 0.33, 0.42]; });
+    var RC = { r: [0.25, 0.25, 0.27], p: [0.52, 0.48, 0.44], f: [0.62, 0.58, 0.50], t: [0.13, 0.13, 0.15] }, RH = { r: 0.3, p: 0.28, f: 0.26, t: 0.42 };
+    D.roads.forEach(function (r) {
+      var p = pts(r.p), n = p.length, hw = r.w / 2, L = [], R = [], col = RC[r.t], h = RH[r.t], c2 = [col[0] * 0.7, col[1] * 0.7, col[2] * 0.7];
+      for (var i = 0; i < n; i++) {
+        var a = p[Math.max(0, i - 1)], c = p[Math.min(n - 1, i + 1)], dx = c.x - a.x, dy = c.y - a.y, l = Math.sqrt(dx * dx + dy * dy) || 1;
+        var nx = -dy / l * hw, ny = dx / l * hw;
+        L.push([p[i].x + nx, p[i].y + ny]); R.push([p[i].x - nx, p[i].y - ny]);
+      }
+      for (var j = 0; j < n - 1; j++) {
+        [[L[j], R[j], R[j + 1]], [L[j], R[j + 1], L[j + 1]]].forEach(function (t) { t.forEach(function (q) { groundB.v(q[0], h, q[1], col, c2, 1); }); });
+      }
+    });
+
+    var tex = facadeTexture();
+    var mWall = ps1(new THREE.MeshBasicMaterial({ map: tex, vertexColors: true, side: THREE.DoubleSide }));
+    var mFlat = ps1(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    var mLm = ps1(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    var meshes = { walls: walls.mesh(mWall), roofs: roofs.mesh(mFlat), lm: lmBuf.mesh(mLm), ground: groundB.mesh(mFlat) };
+    Object.keys(meshes).forEach(function (k) { scene.add(meshes[k]); });
+
+    // Trees: one instanced low-poly cone per mapped tree.
+    var nT = D.trees.length / 2, cone = new THREE.ConeGeometry(2.6, 8, 5); cone.translate(0, 6, 0);
+    var trees = new THREE.InstancedMesh(cone, ps1(new THREE.MeshBasicMaterial({ color: 0x2f4a2c })), nT);
+    var trunkG = new THREE.CylinderGeometry(0.35, 0.45, 2.4, 4); trunkG.translate(0, 1.2, 0);
+    var trunks = new THREE.InstancedMesh(trunkG, ps1(new THREE.MeshBasicMaterial({ color: 0x3a2e24 })), nT);
+    var m4 = new THREE.Matrix4(), col = new THREE.Color();
+    for (var i = 0; i < nT; i++) {
+      var s = 0.75 + ((i * 7919) % 100) / 180;
+      m4.makeScale(s, s, s).setPosition(D.trees[2 * i], 0, -D.trees[2 * i + 1]);
+      trees.setMatrixAt(i, m4); trunks.setMatrixAt(i, m4);
+      col.setRGB(0.16 + ((i * 31) % 10) / 90, 0.28 + ((i * 17) % 10) / 70, 0.15); trees.setColorAt(i, col);
+    }
+    scene.add(trees); scene.add(trunks);
+
+    var NAMES = { 'st-peters-church': "St. Peter's Church", 'riga-cathedral': 'Riga Cathedral', 'house-of-the-blackheads': 'House of the Blackheads', 'three-brothers': 'Three Brothers' };
+    var lab = Object.keys(labels).map(function (k) {
+      var L = labels[k], el = document.createElement('div'); el.className = 'lbl'; el.textContent = NAMES[k] || k;
+      document.getElementById('labels').appendChild(el);
+      return { el: el, pos: new THREE.Vector3(L.x / L.n, Math.min(L.h, 60) + 4, -L.y / L.n) };
+    });
+    return { meshes: meshes, labels: lab };
+  }
+
+  // ---- Camera control -------------------------------------------------
+  var mode = 'orbit', spin = true;
+  var orb = { tx: -60, tz: 60, yaw: 0.6, pitch: 0.62, dist: 760 };
+  var walk = { x: -104.6, z: 136.1, yaw: -1.58, pitch: 0.15 };
+  var keys = {}, ptr = {}, pinch = 0;
+  function stopSpin() { spin = false; document.getElementById('bSpin').setAttribute('aria-pressed', 'false'); }
+  canvas.addEventListener('pointerdown', function (e) { canvas.setPointerCapture(e.pointerId); ptr[e.pointerId] = { x: e.clientX, y: e.clientY, b: e.button, sh: e.shiftKey }; pinch = 0; stopSpin(); });
+  canvas.addEventListener('pointerup', function (e) { delete ptr[e.pointerId]; pinch = 0; });
+  canvas.addEventListener('pointercancel', function (e) { delete ptr[e.pointerId]; pinch = 0; });
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  canvas.addEventListener('pointermove', function (e) {
+    var p = ptr[e.pointerId]; if (!p) return;
+    var dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    var ids = Object.keys(ptr);
+    if (ids.length === 2) {
+      var a = ptr[ids[0]], b = ptr[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch && mode === 'orbit') orb.dist = Math.min(1800, Math.max(40, orb.dist * pinch / d));
+      pinch = d; return;
+    }
+    if (mode === 'walk') { walk.yaw -= dx * 0.004; walk.pitch = Math.max(-1.2, Math.min(1.3, walk.pitch - dy * 0.004)); return; }
+    if (p.b === 2 || p.sh) {
+      var k = orb.dist / 600, c = Math.cos(orb.yaw), s = Math.sin(orb.yaw);
+      orb.tx -= (dx * c + dy * s) * k; orb.tz -= (-dx * s + dy * c) * k;
+    } else { orb.yaw -= dx * 0.005; orb.pitch = Math.max(0.08, Math.min(1.5, orb.pitch + dy * 0.004)); }
+  });
+  canvas.addEventListener('wheel', function (e) { e.preventDefault(); stopSpin(); if (mode === 'orbit') orb.dist = Math.min(1800, Math.max(40, orb.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+  window.addEventListener('keydown', function (e) { keys[e.key.toLowerCase()] = true; });
+  window.addEventListener('keyup', function (e) { keys[e.key.toLowerCase()] = false; });
+
+  function step(dt) {
+    var f = (keys.w || keys.arrowup ? 1 : 0) - (keys.s || keys.arrowdown ? 1 : 0), r = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+    var turn = (keys.arrowright ? 1 : 0) - (keys.arrowleft ? 1 : 0);
+    if (mode === 'orbit') {
+      if (spin) orb.yaw += dt * 0.07;
+      orb.yaw -= turn * dt * 1.2;
+      var sp = orb.dist * 0.6 * dt, c = Math.cos(orb.yaw), s = Math.sin(orb.yaw);
+      orb.tx += (r * c - f * s) * sp; orb.tz += (-r * s - f * c) * sp;
+      var cp = Math.cos(orb.pitch);
+      camera.position.set(orb.tx + Math.sin(orb.yaw) * cp * orb.dist, Math.sin(orb.pitch) * orb.dist, orb.tz + Math.cos(orb.yaw) * cp * orb.dist);
+      camera.lookAt(orb.tx, 0, orb.tz);
+    } else {
+      walk.yaw -= turn * dt * 1.6;
+      var v = (keys.shift ? 14 : 5) * dt, cy = Math.cos(walk.yaw), sy = Math.sin(walk.yaw);
+      walk.x += (-sy * f + cy * r) * v; walk.z += (-cy * f - sy * r) * v;
+      camera.position.set(walk.x, 1.7, walk.z);
+      var cq = Math.cos(walk.pitch);
+      camera.lookAt(walk.x - sy * cq, 1.7 + Math.sin(walk.pitch), walk.z - cy * cq);
+    }
+  }
+
+  var world = null, v3 = new THREE.Vector3(), showLm = true;
+  function press(id, on) { document.getElementById(id).setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  function setMode(m) {
+    mode = m; press('bOrbit', m === 'orbit'); press('bWalk', m === 'walk');
+    scene.fog.near = m === 'walk' ? 20 : 250; scene.fog.far = m === 'walk' ? 320 : 1500;
+    camera.fov = m === 'walk' ? 70 : 55; camera.updateProjectionMatrix();
+    document.getElementById('help').textContent = m === 'walk'
+      ? 'Town Hall Square. Drag to look, WASD or arrows to walk, Shift to run. No collisions yet.'
+      : 'Drag to orbit, scroll or pinch to zoom, right-drag or WASD to move.';
+  }
+  document.getElementById('bOrbit').onclick = function () { setMode('orbit'); };
+  document.getElementById('bWalk').onclick = function () { setMode('walk'); stopSpin(); };
+  document.getElementById('bSpin').onclick = function () { spin = !spin; press('bSpin', spin); };
+  document.getElementById('bLm').onclick = function () { showLm = !showLm; press('bLm', showLm); if (world) world.meshes.lm.visible = showLm; };
+  var srcOn = false;
+  document.getElementById('bSrc').onclick = function () {
+    srcOn = !srcOn; press('bSrc', srcOn); document.getElementById('legend').style.display = srcOn ? 'block' : 'none';
+    if (!world) return;
+    ['walls', 'roofs'].forEach(function (k) { var g = world.meshes[k].geometry; g.setAttribute('color', srcOn ? g.userData.c2 : g.userData.c1); });
+    world.meshes.walls.material.map = srcOn ? null : world.tex; world.meshes.walls.material.needsUpdate = true;
+  };
+
+  var last = performance.now();
+  function frame(now) {
+    var dt = Math.min(0.1, (now - last) / 1000); last = now;
+    step(dt);
+    renderer.render(scene, camera);
+    if (world) world.labels.forEach(function (L) {
+      v3.copy(L.pos).project(camera);
+      var vis = showLm && v3.z < 1 && Math.abs(v3.x) < 1 && Math.abs(v3.y) < 1;
+      L.el.style.display = vis ? 'block' : 'none';
+      if (vis) { L.el.style.left = ((v3.x + 1) / 2 * window.innerWidth) + 'px'; L.el.style.top = ((1 - v3.y) / 2 * window.innerHeight) + 'px'; }
+    });
+    requestAnimationFrame(frame);
+  }
+
+  fetch('riga-oldtown.json').then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (D) {
+    world = build(D); world.tex = world.meshes.walls.material.map;
+    var s = D.stats, tris = 0;
+    Object.keys(world.meshes).forEach(function (k) { tris += world.meshes[k].geometry.attributes.position.count / 3; });
+    document.getElementById('stats').textContent = s.n + ' buildings and parts, ' + D.roads.length + ' street segments, ' + (D.trees.length / 2) + ' trees, ' + Math.round(tris / 1000) + 'k triangles. Heights: ' + s.h_real + ' measured, ' + s.h_floors + ' from floor counts, ' + s.h_guess + ' guessed.';
+    msg.style.display = 'none';
+    window.__ready = true;
+  }).catch(function (e) { msg.textContent = 'Could not load the map data (' + e.message + ').'; });
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
