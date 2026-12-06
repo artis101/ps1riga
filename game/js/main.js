@@ -31,7 +31,8 @@ const FOG_NEAR = Number(Q.get('fog0')) || (DUSK ? 8 : 18), FOG_FAR = Number(Q.ge
 const LINES = Number(Q.get('lines')) || 0;
 const MAX_LINES = 1296, MIN_LINES = 540;
 // Frame modes (P): 'pixel' (default) and 'paint'; see `view` below. ?frame=pixel|paint, ?px=2 pixel size, ?lines=N forces a height.
-const FRAMES = ['pixel', 'paint'], PX_STEPS = [1, 1.5, 2, 3, 4];
+const FRAMES = ['pixel', 'paint'], LINE_STEPS = [240, 300, 382, 480, 600, 764, 0];   // 0 = one frame pixel per CSS pixel
+const ART_LINES = 382;   // Artis (2026-12-06): "382 lines is the artistic direction I like"
 if (Q.get('mood')) CV.setMood(Q.get('mood'));
 const EYE = 1.62, WALK = 3.2, RUN = 7.5, RADIUS = 0.32;
 const NEAR = 0.2;                      // near plane on foot; it moves out with altitude in fly mode (README: Depth rules)
@@ -60,15 +61,14 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(62, 4 / 3, NEAR, FOG_FAR + 25);
   CV.U.uFogNear.value = FOG_NEAR; CV.U.uFogFar.value = FOG_FAR;
   const post = CV.colvillePost(renderer);
-  // Artis (2026-12-06): no retina doubling, "a certain pixel level feel". Default frame 'pixel': one frame pixel per CSS pixel
-  // (2 x 2 device pixels on a retina screen), not anti-aliased, shown with hard pixel edges, 15-bit colour with ordered dither.
-  // [ and ] make the pixels finer or chunkier (1, 1.5, 2, 3, 4 CSS pixels; remembered). P switches to 'paint': device resolution, anti-aliased.
-  let px0 = 1; try { px0 = Number(Q.get('px')) || Number(localStorage.getItem('riga94-px')) || 1; } catch (e) { /* no storage */ }
-  const view = { mode: FRAMES.includes(Q.get('frame')) ? Q.get('frame') : 'pixel', px: Math.max(1, Math.min(6, px0)), scale: 1, get ps1() { return this.mode !== 'paint'; } };   // scale: dynamic resolution in paint mode
+  // Default frame 'pixel': ART_LINES lines on every screen, not anti-aliased, shown with hard pixel edges, 15-bit colour with
+  // ordered dither. [ and ] step through LINE_STEPS (remembered). P switches to 'paint': device resolution, anti-aliased.
+  let ln0 = ART_LINES; try { const v = Q.get('px') ? Math.round(innerHeight / Number(Q.get('px'))) : localStorage.getItem('riga94-lines'); if (v !== null && v !== '' && !isNaN(Number(v))) ln0 = Number(v); } catch (e) { /* no storage */ }
+  const view = { mode: FRAMES.includes(Q.get('frame')) ? Q.get('frame') : 'pixel', lines: ln0, scale: 1, get ps1() { return this.mode !== 'paint'; } };   // scale: dynamic resolution in paint mode
   const resize = () => {
     const a = innerWidth / innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
     const full = Math.min(MAX_LINES, Math.round(innerHeight * dpr));
-    const h = view.ps1 ? (LINES || Math.round(innerHeight / view.px)) : LINES || Math.max(Math.min(MIN_LINES, full), Math.round(full * view.scale)), w = Math.round(h * a);
+    const h = view.ps1 ? (LINES || view.lines || innerHeight) : LINES || Math.max(Math.min(MIN_LINES, full), Math.round(full * view.scale)), w = Math.round(h * a);
     post.setSize(w, h, { ps1: view.ps1, dab: h / innerHeight }); camera.aspect = a; camera.updateProjectionMatrix();
     canvas.style.imageRendering = view.ps1 ? 'pixelated' : 'auto';
   };
@@ -131,11 +131,11 @@ async function main() {
     keys[e.code] = true;
     if (e.code === 'KeyG') { P.fly = !P.fly; if (!P.fly) P.y = EYE; else P.y = Math.max(P.y, 40); }   // F gets in and out of cars (sandbox.js)
     if (e.code === 'KeyP') { view.mode = FRAMES[(FRAMES.indexOf(view.mode) + 1) % FRAMES.length]; resize(); toast(view.ps1 ? `<b>PIXELS</b><br>${renderer.domElement.height} lines, crisp` : '<b>PAINTING</b><br>full resolution, smooth'); }
-    if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && view.ps1) {
-      let i = PX_STEPS.reduce((b, v, k) => (Math.abs(v - view.px) < Math.abs(PX_STEPS[b] - view.px) ? k : b), 0);
-      i = Math.max(0, Math.min(PX_STEPS.length - 1, i + (e.code === 'BracketRight' ? 1 : -1))); view.px = PX_STEPS[i];
-      try { localStorage.setItem('riga94-px', String(view.px)); } catch (err) { /* no storage */ }
-      resize(); toast(`<b>PIXEL SIZE ${view.px}</b><br>${renderer.domElement.height} lines`);
+    if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && view.ps1) {   // [ chunkier, ] finer
+      const cur = view.lines || 1e9; let i = LINE_STEPS.reduce((b, v, k) => (Math.abs((v || 1e9) - cur) < Math.abs((LINE_STEPS[b] || 1e9) - cur) ? k : b), 0);
+      i = Math.max(0, Math.min(LINE_STEPS.length - 1, i + (e.code === 'BracketRight' ? 1 : -1))); view.lines = LINE_STEPS[i];
+      try { localStorage.setItem('riga94-lines', String(view.lines)); } catch (err) { /* no storage */ }
+      resize(); toast(`<b>${renderer.domElement.height} LINES</b>`);
     }
     if (e.code === 'Backquote') $('fps').hidden = !$('fps').hidden;
   });
