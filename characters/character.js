@@ -7,9 +7,10 @@
 //   const anyone = createCharacter(randomPerson(42)); // a seeded 1990s Rīga passer-by
 //
 // One skinned mesh, one shared material and one shared 512 px atlas (atlas.js) per character: one draw call.
-// The body is a stack of low-poly rings whose sizes come from the build (sex, height, weight, muscle, age,
-// proportions); clothes, hair, hats and faces are modules that reshape, recolour and add to those rings, so
-// nothing is layered on the same plane (depth rules) and every combination is one closed, PS1-sized mesh.
+// The body is rings whose sizes come from the build (sex, height, weight, muscle, age, proportions), welded into
+// ONE continuous surface: sleeves grow out of armholes in the torso, trouser legs out of the pelvis, the neck out of
+// the neckline, and collars, cuffs and hems are creases in that same surface (README, "How it is built").
+// Nothing is layered on the same plane (depth rules).
 // Everything is generated here: no third-party art. Animation lives in animator.js.
 import * as THREE from 'three';
 import { makeAtlas, TILE, TS, AW, FACES } from './atlas.js';
@@ -103,6 +104,7 @@ function measure(b) {
   const lg = (1 + 0.14 * mu + 0.3 * wp + 0.12 * wn - 0.06 * old);
   M.leg = (f ? [0.059, 0.049, 0.033, 0.035, 0.021] : [0.055, 0.047, 0.034, 0.037, 0.0225]).map((r, i) => r * H * (i < 4 ? lg : 1 + 0.12 * wp));
   M.neck = (f ? 0.028 : 0.033) * H * (1 + 0.22 * mu + 0.3 * wp);
+  { const cr = M.torso[7]; cr.rx = Math.max(cr.rx, Math.min(M.hipX + M.leg[0] * 0.95, M.torso[6].rx)); cr.rf = Math.max(cr.rf, M.leg[0]); cr.rb = Math.max(cr.rb, M.leg[0] * 1.04); }   // the pelvis ends as wide as the thighs that grow from it
   // what a coat or skirt must clear below the seat: the seat itself and both thighs (with room for the 8-sided ring's flats)
   const seat = M.torso[6]; M.env = { rx: Math.max(seat.rx, (M.hipX + M.leg[0]) * 1.08), rf: Math.max(seat.rf, M.leg[0] * 1.36), rb: Math.max(seat.rb, M.leg[0] * 1.36) };
   return M;
@@ -115,104 +117,149 @@ function torsoAt(M, y, env) {
   return b;
 }
 
-// ---------------------------------------------------------------- mesh builder: tubes of rings, smooth-shaded, skinned
-const US8F = [0, ...Array.from({ length: 8 }, (_, k) => (k + 0.5) / 8), 1];   // flat front panel (torso, coats)
+// ---------------------------------------------------------------- mesh builder: one welded, skinned surface
+// Parts are still described as tubes of rings, but a ring may name vertices that already exist (`ids`), so the arms
+// grow out of armholes left in the torso, the legs out of the pelvis and the neck out of the neckline: one
+// continuous surface with shared, smooth normals, no caps pushed into each other. Texture, colour and tile live
+// on the face corners, so a seam or a change of cloth never splits the surface.
+const US10 = [0, 1 / 16, 3 / 16, 5 / 16, 7 / 16, 0.5, 9 / 16, 11 / 16, 13 / 16, 15 / 16, 1];   // torso, coats: a vertex on the spine and one on the front centre
 const US8 = Array.from({ length: 9 }, (_, k) => k / 8);                        // vertex on the front centre (head: nose ridge)
 const US6 = Array.from({ length: 7 }, (_, k) => k / 6);
 const USSHOE = [0, 0.125, 0.3, 0.5, 0.7, 0.875, 1];
 const ell = (us, cx, y, cz, rx, rf, rb = rf) => us.map((u) => { const a = u * Math.PI * 2, c = Math.cos(a); return [cx + rx * Math.sin(a), y, cz + (c > 0 ? rb : rf) * c]; });
+const normW = (w) => { const m = new Map(); for (const [i, x] of w) if (x > 1e-4) m.set(i, (m.get(i) || 0) + x); const a = [...m.entries()].sort((p, q) => q[1] - p[1]).slice(0, 4), s = a.reduce((t, e) => t + e[1], 0) || 1; return a.map((e) => [e[0], e[1] / s]); };
+const mixW = (list) => normW(list.flatMap(([w, k]) => w.map(([i, x]) => [i, x * k])));
+const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const ek = (a, b) => (a < b ? a * 1e6 + b : b * 1e6 + a);
 
 class MeshBuilder {
-  constructor() { this.p = []; this.n = []; this.c = []; this.uv = []; this.si = []; this.sw = []; this.ix = []; this.acc = []; this.key = []; this.tubeId = 0; }
-  vert(pt, col, tile, u, v, w, key) {
-    const i = this.p.length / 3; this.p.push(pt[0], pt[1], pt[2]); this.c.push(col[0], col[1], col[2]);
-    const tx = tile % 8, ty = (tile / 8) | 0; this.uv.push((tx * TS + 0.5 + clamp(u, 0, 1) * (TS - 1)) / AW, (ty * TS + 0.5 + clamp(v, 0, 1) * (TS - 1)) / AW);
-    const W = [0, 0, 0, 0], I = [0, 0, 0, 0]; let s = 0; w.slice(0, 4).forEach((e, k) => { I[k] = e[0]; W[k] = e[1]; s += e[1]; });
-    this.si.push(...I); this.sw.push(W[0] / s, W[1] / s, W[2] / s, W[3] / s); this.key.push(key); return i;
-  }
-  // spec: { us, rings: [{ pts, w | wv(k, pt), col, tile, v, next: {col, tile, v, crease} }], capTop, capBot: true | { col, tile, flat, dy },
-  //         mirror, center: [x, y, z] (faces are turned to look away from it; default the tube's centroid) }
-  // Detail pass (2026-12-06): every tube is refined before it is meshed. Each ring gets a vertex between every
-  // pair (a Catmull-Rom curve through the old ones, so an 8-sided torso becomes a rounder 16-sided one), and a ring
-  // is added between every two rings of one garment (never across a crease or a change of material). Weights,
-  // colours and texture coordinates are interpolated. MeshBuilder.detail = 1 gives the old 850 to 1,100 triangles.
-  refine(spec) {
-    const { us } = spec, n = us.length;
-    const closedR = (r) => Math.hypot(r.pts[0][0] - r.pts[n - 1][0], r.pts[0][1] - r.pts[n - 1][1], r.pts[0][2] - r.pts[n - 1][2]) < 1e-6;
-    const mixW = (a, b) => { const m = new Map(); for (const [i, w] of a) m.set(i, (m.get(i) || 0) + w * 0.5); for (const [i, w] of b) m.set(i, (m.get(i) || 0) + w * 0.5); return [...m.entries()].sort((p, q) => q[1] - p[1]).slice(0, 4); };
-    const norm = (w) => { const s = w.reduce((t, e) => t + e[1], 0) || 1; return w.slice(0, 4).map((e) => [e[0], e[1] / s]); };
-    const mid = (p0, p1, p2, p3, k) => [0, 1, 2].map((i) => { const lin = (p1[i] + p2[i]) / 2, cr = (-p0[i] + 9 * p1[i] + 9 * p2[i] - p3[i]) / 16; return lin + (cr - lin) * k; });
-    // around
-    const us2 = []; for (let k = 0; k < n; k++) { us2.push(us[k]); if (k < n - 1) us2.push((us[k] + us[k + 1]) / 2); }
-    let rings = spec.rings.map((r) => {
-      const cl = closedR(r), W = r.pts.map((pt, k) => norm(r.wv ? r.wv(k, pt) : r.w)), at = (k) => (cl ? r.pts[((k % (n - 1)) + (n - 1)) % (n - 1)] : r.pts[Math.min(n - 1, Math.max(0, k))]);
-      const pts = [], ws = [];
-      for (let k = 0; k < n; k++) { pts.push(r.pts[k]); ws.push(W[k]); if (k < n - 1) { pts.push(mid(at(k - 1), at(k), at(k + 1), at(k + 2), 1)); ws.push(mixW(W[k], W[k + 1])); } }
-      const capW = r.wv ? (pt) => r.wv(-1, pt) : () => r.w;
-      return { ...r, pts, ws, wv: (k, pt) => (k < 0 ? capW(pt) : ws[k]), w: undefined };
-    });
-    // along
-    const out = [];
-    for (let i = 0; i < rings.length; i++) {
-      const A = rings[i]; out.push(A);
-      if (i === rings.length - 1) break;
-      const C = rings[i + 1], a = { ...A, ...(A.next || {}) };                       // the faces below A use A's "next" look
-      const tA = TILE[a.tile] ?? a.tile, tC = TILE[C.tile] ?? C.tile;
-      let gap = 0; for (let k = 0; k < A.pts.length; k++) gap = Math.max(gap, Math.hypot(A.pts[k][0] - C.pts[k][0], A.pts[k][1] - C.pts[k][1], A.pts[k][2] - C.pts[k][2]));
-      if (tA !== tC || gap < 0.012) continue;                                         // a seam between two materials, or a crease: keep it sharp
-      const P0 = i > 0 && !A.next ? rings[i - 1] : null, P3 = i + 2 < rings.length && !C.next ? rings[i + 2] : null;
-      const pts = A.pts.map((p, k) => { const q = C.pts[k], p0 = P0 ? P0.pts[k] : [0, 1, 2].map((j) => 2 * p[j] - q[j]), p3 = P3 ? P3.pts[k] : [0, 1, 2].map((j) => 2 * q[j] - p[j]); return mid(p0, p, q, p3, 0.7); });
-      const ws = A.ws.map((w, k) => mixW(w, C.ws[k]));
-      const capW = A.wv;
-      out.push({ pts, ws, wv: (k, pt) => (k < 0 ? capW(k, pt) : ws[k]), col: [0, 1, 2].map((j) => (a.col[j] + C.col[j]) / 2), tile: a.tile, v: (a.v + C.v) / 2 });
-    }
-    return { ...spec, us: us2, rings: out };
-  }
+  constructor() { this.P = []; this.W = []; this.F = []; this.sharp = new Set(); }
+  pv(pt, w) { this.P.push([pt[0], pt[1], pt[2]]); this.W.push(normW(w)); return this.P.length - 1; }
+  crease(row) { for (let k = 0; k < row.length - 1; k++) if (row[k] !== row[k + 1]) this.sharp.add(ek(row[k], row[k + 1])); }
+  face(v, a) { const V = [], A = []; for (let i = 0; i < v.length; i++) { if (V.includes(v[i])) continue; V.push(v[i]); A.push(a[i]); } if (V.length >= 3) this.F.push({ v: V, a: A }); }
+  // spec: { us, rings: [{ pts | ids, w | wv(k, pt), col, tile, v, sharp, next: {col, tile, v, crease} }], capTop, capBot: true | { col, tile, flat, d },
+  //         holes: Set of 'ring:column' faces to leave open, mirror, center: [x, y, z] (faces are turned to look away from it; default the tube's centroid) }
+  // Returns the vertex ids of every ring, so that another tube can be welded on.
   tube(spec) {
-    if (MeshBuilder.detail > 1) spec = this.refine(spec);
-    const id = this.tubeId++, { us, rings } = spec, n = us.length, first = this.ix.length;
-    const closed = (r) => Math.hypot(r.pts[0][0] - r.pts[n - 1][0], r.pts[0][1] - r.pts[n - 1][1], r.pts[0][2] - r.pts[n - 1][2]) < 1e-6;
-    const row = (r, ri, m, tag) => r.pts.map((pt, k) => {
-      const w = r.wv ? r.wv(k, pt) : r.w, u = spec.mirror ? 1 - us[k] : us[k];
-      return this.vert(pt, m.col, TILE[m.tile] ?? m.tile, u, m.v, w, id + ':' + ri + ':' + (closed(r) && k === n - 1 ? 0 : k) + tag);
+    const { us, rings } = spec, n = us.length, f0 = this.F.length, P = this.P;
+    const rows = rings.map((r) => {
+      if (r.ids) return r.ids;
+      const cl = dist3(r.pts[0], r.pts[n - 1]) < 1e-6, row = [];
+      for (let k = 0; k < n; k++) row.push(cl && k === n - 1 ? row[0] : this.pv(r.pts[k], r.wv ? r.wv(k, r.pts[k]) : r.w));
+      return row;
     });
-    const rows = rings.map((r, ri) => { const a = row(r, ri, r, ''); const b = r.next ? row(r, ri, { ...r, ...r.next }, r.next.crease ? 'c' : '') : a; return [a, b]; });
-    for (let i = 0; i < rings.length - 1; i++) { const A = rows[i][1], C = rows[i + 1][0]; for (let k = 0; k < n - 1; k++) this.ix.push(A[k], C[k], A[k + 1], A[k + 1], C[k], C[k + 1]); }
+    const U = (k) => (spec.mirror ? 1 - us[k] : us[k]);
+    const at = (m, k, tile, col) => { const t = tile ?? m.tile; return { col: col || m.col, tile: TILE[t] ?? t, u: U(k), v: m.v }; };
+    for (let i = 0; i < rings.length - 1; i++) {
+      const A = rings[i], C = rings[i + 1], a = { ...A, ...(A.next || {}) }, ra = rows[i], rc = rows[i + 1], hard = !!(A.next && A.next.crease);
+      let dy = 0; for (let k = 0; k < n; k++) dy = Math.max(dy, dist3(P[ra[k]], P[rc[k]]) < 0.06 ? Math.abs(P[ra[k]][1] - P[rc[k]][1]) : 1);
+      const step = hard && dy < 0.004 && !A.next.tile;                      // a cuff, a hem: the cloth ends and what it covers starts 1 mm on
+      if (hard) this.crease(ra);
+      if (step) this.crease(rc);
+      const t = step ? 'plain' : a.tile, c = step ? shade(A.col, 0.45) : null;   // the underside of a hem is in shadow
+      for (let k = 0; k < n - 1; k++) {
+        if (spec.holes && spec.holes.has(i + ':' + k)) continue;
+        this.face([ra[k], rc[k], rc[k + 1], ra[k + 1]], [at(a, k, t, c), at(C, k, t, c), at(C, k + 1, t, c), at(a, k + 1, t, c)]);
+      }
+    }
+    rings.forEach((r, i) => { if (r.sharp) this.crease(rows[i]); });
     const cap = (o, ri, top) => {
-      if (!o) return; o = o === true ? {} : o; const r = rings[ri], m = { ...r, ...(top ? {} : r.next || {}), ...o };
-      let cx = 0, cy = 0, cz = 0; for (let k = 0; k < n - 1; k++) { cx += r.pts[k][0]; cy += r.pts[k][1]; cz += r.pts[k][2]; } cx /= n - 1; cy /= n - 1; cz /= n - 1;
-      const d = o.d || [0, 0, 0], w = r.wv ? r.wv(-1, [cx, cy, cz]) : r.w;
-      const c = this.vert([cx + d[0], cy + d[1], cz + d[2]], m.col, TILE[m.tile] ?? m.tile, 0.5, m.v, w, id + ':cap' + ri);
-      const R = o.flat ? row(r, ri, m, 'f' + (top ? 't' : 'b')) : rows[ri][top ? 0 : 1];
-      for (let k = 0; k < n - 1; k++) top ? this.ix.push(c, R[k], R[k + 1]) : this.ix.push(c, R[k + 1], R[k]);
+      if (!o) return; o = o === true ? {} : o; const r = rings[ri], row = rows[ri], side = { ...r, ...(top ? {} : r.next || {}) }, m = { ...side, ...o }, rim = o.flat ? m : side;
+      const c = [0, 0, 0]; for (let k = 0; k < n - 1; k++) for (let j = 0; j < 3; j++) c[j] += P[row[k]][j] / (n - 1);
+      const d = o.d || [0, 0, 0], ci = this.pv([c[0] + d[0], c[1] + d[1], c[2] + d[2]], r.wv ? r.wv(-1, c) : r.w), ca = { col: m.col, tile: TILE[m.tile] ?? m.tile, u: 0.5, v: m.v };
+      if (o.flat) this.crease(row);
+      for (let k = 0; k < n - 1; k++) top ? this.face([ci, row[k], row[k + 1]], [ca, at(rim, k), at(rim, k + 1)]) : this.face([ci, row[k + 1], row[k]], [ca, at(rim, k + 1), at(rim, k)]);
     };
     cap(spec.capTop, 0, true); cap(spec.capBot, rings.length - 1, false);
     // orient: faces look away from the centre
-    let C = spec.center; const P = this.p;
-    if (!C) { C = [0, 0, 0]; let m = 0; for (const [a] of rows) for (const i of a) { C[0] += P[i * 3]; C[1] += P[i * 3 + 1]; C[2] += P[i * 3 + 2]; m++; } C = C.map((v) => v / m); }
-    let s = 0; const tri = [];
-    for (let t = first; t < this.ix.length; t += 3) {
-      const a = this.ix[t] * 3, b = this.ix[t + 1] * 3, c = this.ix[t + 2] * 3;
-      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; tri.push(nx, ny, nz);
-      s += nx * ((P[a] + P[b] + P[c]) / 3 - C[0]) + ny * ((P[a + 1] + P[b + 1] + P[c + 1]) / 3 - C[1]) + nz * ((P[a + 2] + P[b + 2] + P[c + 2]) / 3 - C[2]);
+    let C = spec.center;
+    if (!C) { C = [0, 0, 0]; let m = 0; for (const row of rows) for (const i of row) { C[0] += P[i][0]; C[1] += P[i][1]; C[2] += P[i][2]; m++; } C = C.map((v) => v / m); }
+    let s = 0;
+    for (let fi = f0; fi < this.F.length; fi++) { const [nx, ny, nz, cx, cy, cz] = this.faceNormal(this.F[fi]); s += nx * (cx - C[0]) + ny * (cy - C[1]) + nz * (cz - C[2]); }
+    if (s < 0) for (let fi = f0; fi < this.F.length; fi++) { this.F[fi].v.reverse(); this.F[fi].a.reverse(); }
+    return rows;
+  }
+  faceNormal(f) {                                                     // area-weighted normal (Newell) and centroid
+    const P = this.P, m = f.v.length; let nx = 0, ny = 0, nz = 0, cx = 0, cy = 0, cz = 0;
+    for (let i = 0; i < m; i++) { const a = P[f.v[i]], b = P[f.v[(i + 1) % m]]; nx += (a[1] - b[1]) * (a[2] + b[2]); ny += (a[2] - b[2]) * (a[0] + b[0]); nz += (a[0] - b[0]) * (a[1] + b[1]); cx += a[0] / m; cy += a[1] / m; cz += a[2] / m; }
+    return [nx / 2, ny / 2, nz / 2, cx, cy, cz];
+  }
+  edges() {
+    const E = new Map(), nb = this.P.map(() => []);
+    this.F.forEach((f, fi) => { const m = f.v.length; for (let i = 0; i < m; i++) { const a = f.v[i], b = f.v[(i + 1) % m], k = ek(a, b); let e = E.get(k); if (!e) { E.set(k, (e = { a, b, f: [], m: -1 })); nb[a].push(b); nb[b].push(a); } e.f.push(fi); } });
+    return { E, nb };
+  }
+  // One round of interpolating subdivision over the whole welded surface: every face becomes quads, every old vertex
+  // stays where it is, and each new edge point lies on a curve through its neighbours (four-point rule), so rings
+  // become rounder and limbs flow into the trunk. Creases (hems, cuffs, collars, flat caps) stay sharp. Weights,
+  // colours and texture coordinates are interpolated. MeshBuilder.detail = 1 skips this (the far level of detail).
+  subdivide() {
+    const P = this.P, W = this.W, F = this.F, { E, nb } = this.edges();
+    const sharp = new Set(this.sharp); for (const [k, e] of E) if (e.f.length !== 2) sharp.add(k);
+    const sn = nb.map((l, a) => l.filter((b) => sharp.has(ek(a, b))));
+    const cont = (a, b) => {                                          // the vertex that continues the line b -> a beyond a
+      if (sharp.has(ek(a, b))) return sn[a].length === 2 ? (sn[a][0] === b ? sn[a][1] : sn[a][0]) : -1;
+      if (sn[a].length >= 2 || nb[a].length !== 4) return -1;
+      const side = new Set();
+      for (const fi of E.get(ek(a, b)).f) { const v = F[fi].v, i = v.indexOf(a), m = v.length; side.add(v[(i + 1) % m]); side.add(v[(i + m - 1) % m]); }
+      const rest = nb[a].filter((x) => x !== b && !side.has(x));
+      return rest.length === 1 ? rest[0] : -1;
+    };
+    const ext = (a, b) => {
+      const c = cont(a, b), pa = P[a], pb = P[b];
+      if (c < 0) return [2 * pa[0] - pb[0], 2 * pa[1] - pb[1], 2 * pa[2] - pb[2]];
+      const pc = P[c], s = Math.min(2.5, dist3(pa, pb) / (dist3(pa, pc) || 1e-9));    // uneven ring spacing: judge the bend, not the distance
+      return [pa[0] + (pc[0] - pa[0]) * s, pa[1] + (pc[1] - pa[1]) * s, pa[2] + (pc[2] - pa[2]) * s];
+    };
+    const P2 = P.slice(), W2 = W.slice(), K = 0.9;
+    for (const e of E.values()) {
+      const pa = P[e.a], pb = P[e.b], p0 = ext(e.a, e.b), p3 = ext(e.b, e.a);
+      e.m = P2.length; P2.push([0, 1, 2].map((i) => { const l = (pa[i] + pb[i]) / 2; return l + ((-p0[i] + 9 * pa[i] + 9 * pb[i] - p3[i]) / 16 - l) * K; }));
+      W2.push(mixW([[W[e.a], 0.5], [W[e.b], 0.5]]));
     }
-    const flip = s < 0 ? -1 : 1;
-    for (let t = first, q = 0; t < this.ix.length; t += 3, q += 3) {
-      if (flip < 0) { const x = this.ix[t + 1]; this.ix[t + 1] = this.ix[t + 2]; this.ix[t + 2] = x; }
-      this.acc.push([this.ix[t], this.ix[t + 1], this.ix[t + 2], tri[q] * flip, tri[q + 1] * flip, tri[q + 2] * flip]);
+    const sharp2 = new Set(); for (const k of this.sharp) { const e = E.get(k); if (e) { sharp2.add(ek(e.a, e.m)); sharp2.add(ek(e.m, e.b)); } }
+    const mid = (x, y) => ({ col: [(x.col[0] + y.col[0]) / 2, (x.col[1] + y.col[1]) / 2, (x.col[2] + y.col[2]) / 2], tile: x.tile, u: (x.u + y.u) / 2, v: (x.v + y.v) / 2 });
+    const F2 = [];
+    for (const f of F) {
+      const m = f.v.length, em = f.v.map((a, i) => E.get(ek(a, f.v[(i + 1) % m])).m), pt = [0, 0, 0], ca = { col: [0, 0, 0], tile: f.a[0].tile, u: 0, v: 0 };
+      for (let i = 0; i < m; i++) { for (let j = 0; j < 3; j++) { pt[j] += (2 * P2[em[i]][j] - P[f.v[i]][j]) / m; ca.col[j] += f.a[i].col[j] / m; } ca.u += f.a[i].u / m; ca.v += f.a[i].v / m; }
+      const ci = P2.length; P2.push(pt); W2.push(mixW(f.v.map((a) => [W[a], 1 / m])));
+      const ea = f.a.map((x, i) => mid(x, f.a[(i + 1) % m]));
+      for (let i = 0; i < m; i++) F2.push({ v: [f.v[i], em[i], ci, em[(i + m - 1) % m]], a: [f.a[i], ea[i], ca, ea[(i + m - 1) % m]] });
     }
+    this.P = P2; this.W = W2; this.F = F2; this.sharp = sharp2;
   }
   geometry() {
-    const N = new Map();                                              // smooth normals, welded by ring vertex (seams and colour breaks share one)
-    for (const [a, b, c, nx, ny, nz] of this.acc) for (const i of [a, b, c]) { const k = this.key[i]; let v = N.get(k); if (!v) N.set(k, (v = [0, 0, 0])); v[0] += nx; v[1] += ny; v[2] += nz; }
-    const nv = this.p.length / 3, nor = new Float32Array(nv * 3);
-    for (let i = 0; i < nv; i++) { const v = N.get(this.key[i]) || [0, 1, 0], l = Math.hypot(v[0], v[1], v[2]) || 1; nor[i * 3] = v[0] / l; nor[i * 3 + 1] = v[1] / l; nor[i * 3 + 2] = v[2] / l; }
+    if (MeshBuilder.detail > 1) this.subdivide();
+    const P = this.P, F = this.F, { E } = this.edges();
+    // smooth normals, shared by every corner at a vertex that is not cut off by a crease
+    const start = [], par = []; let nc = 0; for (const f of F) { start.push(nc); for (let i = 0; i < f.v.length; i++) par.push(nc++); }
+    const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+    for (const [k, e] of E) { if (e.f.length !== 2 || this.sharp.has(k)) continue; for (const v of [e.a, e.b]) { const c0 = start[e.f[0]] + F[e.f[0]].v.indexOf(v), c1 = start[e.f[1]] + F[e.f[1]].v.indexOf(v); par[find(c0)] = find(c1); } }
+    const N = new Map(), fn = F.map((f) => this.faceNormal(f));
+    F.forEach((f, fi) => { for (let i = 0; i < f.v.length; i++) { const r = find(start[fi] + i); let v = N.get(r); if (!v) N.set(r, (v = [0, 0, 0])); v[0] += fn[fi][0]; v[1] += fn[fi][1]; v[2] += fn[fi][2]; } });
+    const pos = [], nor = [], col = [], uv = [], si = [], sw = [], ix = [], seen = new Map();
+    const vert = (fi, i) => {
+      const f = F[fi], p = f.v[i], a = f.a[i], r = find(start[fi] + i), key = p + '|' + r + '|' + a.tile + '|' + a.u.toFixed(4) + '|' + a.v.toFixed(4) + '|' + a.col[0].toFixed(3) + ',' + a.col[1].toFixed(3) + ',' + a.col[2].toFixed(3);
+      let id = seen.get(key); if (id !== undefined) return id;
+      id = pos.length / 3; seen.set(key, id);
+      const n = N.get(r), l = Math.hypot(n[0], n[1], n[2]) || 1, tx = a.tile % 8, ty = (a.tile / 8) | 0;
+      pos.push(P[p][0], P[p][1], P[p][2]); nor.push(n[0] / l, n[1] / l, n[2] / l); col.push(lin(a.col[0]), lin(a.col[1]), lin(a.col[2]));
+      uv.push((tx * TS + 0.5 + clamp(a.u, 0, 1) * (TS - 1)) / AW, (ty * TS + 0.5 + clamp(a.v, 0, 1) * (TS - 1)) / AW);
+      const w = this.W[p]; for (let k = 0; k < 4; k++) { si.push(w[k] ? w[k][0] : 0); sw.push(w[k] ? w[k][1] : 0); }
+      return id;
+    };
+    F.forEach((f, fi) => {
+      const id = f.v.map((_, i) => vert(fi, i));
+      if (id.length === 3) ix.push(id[0], id[1], id[2]);
+      else if (dist3(P[f.v[0]], P[f.v[2]]) <= dist3(P[f.v[1]], P[f.v[3]])) ix.push(id[0], id[1], id[2], id[0], id[2], id[3]);
+      else ix.push(id[0], id[1], id[3], id[1], id[2], id[3]);
+    });
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c.map(lin), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.sw, 4));
-    g.setIndex(this.ix);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    g.setIndex(ix);
     return g;
   }
 }
@@ -260,19 +307,75 @@ function buildMesh(S, opts) {
     if (Math.abs(x) < 0.01) return [[B.hips, 1 - t], [B.thighL, t / 2], [B.thighR, t / 2]];
     return [[B.hips, 1 - t], [x < 0 ? B.thighL : B.thighR, t]];
   };
-  const tRing = (y, th, extra = 0, env = false) => { const r = torsoAt(M, y, env); return ell(US8F, 0, y, 0, r.rx + th + extra, r.rf + th + extra * 0.8, r.rb + th + extra * 0.8); };
+  const tRing = (y, th, extra = 0, env = false) => { const r = torsoAt(M, y, env); return ell(UST, 0, y, 0, r.rx + th + extra, r.rf + th + extra * 0.8, r.rb + th + extra * 0.8); };
   const wv = (y) => (k, pt) => Wt(y, pt[0]);
+  const WtP = (y, x) => {                                                       // trousers: the seat and crotch share the thighs' movement
+    const t = clamp((M.hipY + 0.01 * H - y) / (0.068 * H), 0, 1) * 0.5;
+    if (t <= 0) return Wt(y, x);
+    if (Math.abs(x) < 0.01) return [[B.hips, 1 - t * 0.6], [B.thighL, t * 0.3], [B.thighR, t * 0.3]];
+    return [[B.hips, 1 - t], [x < 0 ? B.thighL : B.thighR, t]];
+  };
+  const UST = US10;
 
-  // ---- torso and what hangs from it
+  // ---- head and neck: one tube from the crown, round the jaw, down the neck to the neckline
+  const hh = M.hh, hz = -0.02 * hh, hy = M.chinY, jaw = M.f ? 0.275 : 0.315 + 0.02 * M.mu, nr = M.neck;
+  const HR = [[0.93, 0.21, 0.24, 0.3, 0], [0.78, 0.33, 0.372, 0.44, 0], [0.57, 0.35, 0.415, 0.455, 0.02], [0.38, 0.345 + 0.03 * M.wp, 0.43, 0.4, 0.13], [0.19, jaw + 0.06 * M.wp, 0.4, 0.27 + 0.04 * M.wp, 0.02], [0.03, (M.f ? 0.15 : 0.21) + 0.08 * M.wp, 0.33, 0.25 + 0.05 * M.wp, 0]];
+  const headAt = (u, yr, out = 0) => {                                          // a point on the skull (no nose), pushed out by `out` metres
+    let i = 0; while (i < HR.length - 2 && yr < HR[i + 1][0]) i++;
+    const a = HR[i], b = HR[i + 1], t = clamp((a[0] - yr) / (a[0] - b[0]), -0.6, 1.4), rx = lerp(a[1], b[1], t) * hh, rf = lerp(a[2], b[2], t) * hh, rb = lerp(a[3], b[3], t) * hh;
+    const ang = u * Math.PI * 2, c = Math.cos(ang), sn = Math.sin(ang), px = rx * sn, pz = (c > 0 ? rb : rf) * c, l = Math.hypot(px, pz) || 1;
+    return [px + px / l * out, hy + yr * hh, hz + pz + pz / l * out];
+  };
+  // collar or scarf: part of the same surface, it stands up from the shoulders and folds in to the neck
+  const Cp = (pts) => pts.map(([dy, dr]) => ({ dy, dr }));
+  const collar = { scarf: { col: S.scarf, tile: 'knit', p: Cp([[-0.012, 0.03], [0.008, 0.042], [0.03, 0.036], [0.042, 0.02]]) },
+    stand: { col: shade(S.top.col, 1.08), tile: 'knit', p: Cp([[-0.006, 0.02], [0.016, 0.022], [0.034, 0.02]]) },
+    lapel: { col: shade(S.top.col, 0.94), tile: 'plain', p: Cp([[-0.006, 0.022], [0.012, 0.024], [0.024, 0.017]]) },
+    fur: { col: S.collarCol || pick(rng(S.face + 3), PALETTE.fur), tile: 'fur', p: Cp([[-0.016, 0.034], [0.004, 0.052], [0.026, 0.046], [0.04, 0.026]]) },
+    sheepskin: { col: [0.84, 0.78, 0.64], tile: 'fur', p: Cp([[-0.012, 0.028], [0.006, 0.04], [0.026, 0.032]]) } }[S.scarf ? 'scarf' : top.collar];
+  const trapY = M.torso[0].y, yJaw = hy - 0.05 * hh;
+  const yNeck = Math.min(collar ? M.neckY + collar.p[collar.p.length - 1].dy * H - 0.014 : trapY + 0.004 * H, yJaw - 0.008 * H);   // where the skin of the neck meets cloth
+  let neckRow;
   {
-    const rings = [], trapY = M.torso[0].y, vTop = (y) => clamp((y - hemY) / (trapY - hemY), 0, 1);
+    const sk = { col: skin, tile: 'skin' };
+    const rings = HR.map(([yr, , , , nose]) => ({ pts: US8.map((u, k) => { const p = headAt(u, yr); if (k === 4) p[2] -= nose * hh; return p; }), w: [[B.head, 1]], col: skin, tile: TILE.face0 + S.face, v: yr }));
+    rings[rings.length - 1].next = { tile: 'skin', v: 1 };
+    rings.push({ pts: ell(US8, 0, yJaw, 0.045 * hh, nr * 0.98, nr, nr), w: [[B.head, 0.55], [B.neck, 0.45]], ...sk, v: 0.8 });
+    if (yJaw - yNeck > 0.022 * H) rings.push({ pts: ell(US8, 0, (yJaw + yNeck) / 2, 0.02 * hh, nr, nr, nr), w: [[B.neck, 1]], ...sk, v: 0.5 });
+    rings.push({ pts: ell(US8, 0, yNeck, 0.004, nr * 1.1, nr * 1.06, nr * 1.06), w: [[B.chest, 0.6], [B.neck, 0.4]], ...sk, v: 0.1 });
+    const rows = mb.tube({ us: US8, rings, capTop: { d: [0, 0.05 * hh, 0.03 * hh] } });
+    neckRow = rows[rows.length - 1];
+  }
+
+  const armX = Math.max(M.shX, torsoAt(M, M.chestY).rx + tT - M.arm[0] * 0.25);
+  // ---- torso and what hangs from it. It starts at the neckline (welded to the neck), leaves an armhole on each
+  //      side for the sleeves, and with trousers ends in the pelvis ring that the legs grow from.
+  const iSh = {}, unified = !long && !bot.skirt;
+  let torsoRows, pelvisRow = null;
+  {
+    const rings = [], nIds = [0, 1, 2, 2, 3, 4, 5, 6, 6, 7, 0].map((j) => neckRow[j]), vTop = (y) => clamp((y - hemY) / (trapY - hemY), 0, 1);
     const bulk = (y) => (top.bulk ? top.bulk * clamp((y - M.waistY) / (M.chestY - M.waistY), 0, 1) : 0);      // boxy 1990s shoulders
-    const ys = M.torso.map((r) => r.y).filter((y) => y > hemY + 0.012 * H);
+    if (collar) {
+      const n = collar.p.length, dark = shade(collar.col, 0.5), w0 = [[B.chest, 1]], w1 = [[B.chest, 0.6], [B.neck, 0.4]];
+      rings.push({ ids: nIds, col: dark, tile: collar.tile, v: 0.9, sharp: true });
+      for (let i = n - 1; i >= 0; i--) {
+        const q = collar.p[i], ring = { pts: ell(UST, 0, i ? M.neckY + q.dy * H : M.neckY, 0.004, nr + q.dr + 0.012 + M.wp * 0.01, nr + q.dr + 0.004, nr + q.dr), w: i < n / 2 ? w0 : w1, col: collar.col, tile: collar.tile, v: 0.15 + 0.7 * i / (n - 1) };
+        if (i === n - 1) { ring.col = dark; ring.next = { col: collar.col, crease: true }; }
+        if (i === 0) ring.next = { col: S.top.col, tile: top.tile, v: 1, crease: true };
+        rings.push(ring);
+      }
+    } else rings.push({ ids: nIds, col: S.top.col, tile: top.tile, v: 1, sharp: true });
+    const yS = M.torso[1].y, yC = M.torso[2].y, yM = (yS + yC) / 2;
+    const ys = M.torso.map((r) => r.y).filter((y, i) => (i > 0 || !collar) && y > hemY + 0.012 * H); ys.push(yM);
     if (long) for (let y = M.torso[6].y - 0.085 * H; y > hemY + 0.04 * H; y -= 0.085 * H) ys.push(y);
-    for (const y of ys) { const drop = Math.max(0, M.torso[6].y - y); rings.push({ pts: tRing(y, tT, bulk(y) + (top.flare || 0) * drop, true), wv: wv(y), col: S.top.col, tile: top.tile, v: vTop(y) }); }
+    ys.sort((a, b) => b - a);
+    for (const y of ys) {
+      if (y === yS) iSh.s = rings.length; if (y === yM) iSh.m = rings.length; if (y === yC) iSh.c = rings.length;
+      const drop = Math.max(0, M.torso[6].y - y); rings.push({ pts: tRing(y, tT, bulk(y) + (top.flare || 0) * drop, true), wv: wv(y), col: S.top.col, tile: top.tile, v: vTop(y) });
+    }
     const drop = Math.max(0, M.torso[6].y - hemY), hem = { pts: tRing(hemY, tT, 0.004 + (top.flare || 0) * drop, true), wv: wv(hemY), col: S.top.col, tile: top.tile, v: 0 };
     rings.push(hem);
-    let capBot = true;
+    let capBot;
     if (long) capBot = { flat: true, col: INSIDE, tile: 'plain' };
     else if (bot.skirt) {
       const flare = (y) => bot.flare * Math.max(0, hemY - y) * 0.6 + 0.002;
@@ -282,109 +385,93 @@ function buildMesh(S, opts) {
       for (const y of sy) rings.push({ pts: tRing(y, tB, flare(y), true), wv: wv(y), col: S.bottom.col, tile: bot.tile, v: clamp((y - skirtHem) / (hemY - skirtHem), 0, 1) });
       capBot = { flat: true, col: INSIDE, tile: 'plain' };
     } else {
-      const vP = (y) => clamp((y - M.crotchY) / (M.waistY + 0.02 * H - M.crotchY), 0, 1);
+      const vP = (y) => clamp((y - M.crotchY) / (M.waistY + 0.02 * H - M.crotchY), 0, 1), wp = (y) => (k, pt) => WtP(y, pt[0]);
       hem.next = { crease: true };
-      rings.push({ pts: tRing(hemY - 0.001, tB), wv: wv(hemY), col: S.bottom.col, tile: bot.top, v: vP(hemY) });
-      for (const r of M.torso) if (r.y < hemY - 0.012 * H) rings.push({ pts: tRing(r.y, tB), wv: wv(r.y), col: S.bottom.col, tile: bot.top, v: vP(r.y) });
-      capBot = { d: [0, -0.012 * H, 0] };
+      rings.push({ pts: tRing(hemY - 0.001, tB), wv: wp(hemY), col: S.bottom.col, tile: bot.top, v: vP(hemY) });
+      for (const r of M.torso) if (r.y < hemY - 0.012 * H) rings.push({ pts: tRing(r.y, tB), wv: wp(r.y), col: S.bottom.col, tile: bot.top, v: vP(r.y) });
     }
-    mb.tube({ us: US8F, rings, capTop: { d: [0, 0.004 * H, 0] }, capBot });
+    const holes = new Set([iSh.s + ':2', iSh.m + ':2', iSh.s + ':7', iSh.m + ':7']);                                  // the armholes
+    torsoRows = mb.tube({ us: UST, rings, capBot, holes });
+    for (const k of [2, 3, 7, 8]) mb.P[torsoRows[iSh.m][k]][2] *= 1.3;
+    for (const k of [2, 3, 7, 8]) { const p = mb.P[torsoRows[iSh.s][k]], xs = armX - M.arm[0] * 0.3 + (top.bulk || 0) * 0.5; if (Math.abs(p[0]) < xs) p[0] = Math.sign(p[0]) * lerp(Math.abs(p[0]), xs, 0.7); }   // the shoulder seam sits on the point of the shoulder                                               // round the armhole
+    if (unified) {                                                                                                  // the crotch: front and back centre drop between the legs
+      pelvisRow = torsoRows[torsoRows.length - 1];
+      for (const k of [0, 5]) { const p = mb.P[pelvisRow[k]]; p[1] -= 0.02 * H; p[2] *= 0.5; }
+    }
     // a skirt longer than the coat shows below it
     if (long && bot.skirt && skirtHem < hemY - 0.04 * H) {
       const y0 = hemY + 0.03 * H, sk = [];
       for (const y of [y0, (y0 + skirtHem) / 2, skirtHem]) sk.push({ pts: tRing(y, tB, bot.flare * Math.max(0, M.torso[6].y - y) * 0.5, true), wv: wv(y), col: S.bottom.col, tile: bot.tile, v: clamp((y - skirtHem) / (y0 - skirtHem), 0, 1) });
-      mb.tube({ us: US8F, rings: sk, capBot: { flat: true, col: INSIDE, tile: 'plain' } });
+      mb.tube({ us: UST, rings: sk, capBot: { flat: true, col: INSIDE, tile: 'plain' } });
     }
   }
-  // ---- neck
-  {
-    const y1 = M.chinY + 0.2 * M.hh, y0 = M.neckY - 0.014 * H, r = M.neck;
-    mb.tube({ us: US6, rings: [
-      { pts: ell(US6, 0, y1, -0.004, r * 0.98, r), w: [[B.head, 0.6], [B.neck, 0.4]], col: skin, tile: 'skin', v: 1 },
-      { pts: ell(US6, 0, (y0 + y1) / 2, 0, r, r), w: [[B.neck, 1]], col: skin, tile: 'skin', v: 0.5 },
-      { pts: ell(US6, 0, y0, 0.004, r * 1.12, r * 1.08), w: [[B.chest, 0.7], [B.neck, 0.3]], col: skin, tile: 'skin', v: 0 }] });
-  }
-  // ---- collar or scarf
-  {
-    const kind = S.scarf ? 'scarf' : top.collar, r = M.neck, y = M.neckY, w0 = [[B.chest, 1]], w1 = [[B.chest, 0.6], [B.neck, 0.4]];
-    const C = (pts) => pts.map(([dy, dr]) => ({ dy, dr }));
-    const def = { scarf: { col: S.scarf, tile: 'knit', p: C([[-0.012, 0.03], [0.008, 0.042], [0.03, 0.036], [0.042, 0.02]]) },
-      stand: { col: shade(S.top.col, 1.08), tile: 'knit', p: C([[-0.006, 0.02], [0.016, 0.022], [0.034, 0.02]]) },
-      lapel: { col: shade(S.top.col, 0.94), tile: 'plain', p: C([[-0.006, 0.022], [0.012, 0.024], [0.024, 0.017]]) },
-      fur: { col: S.collarCol || pick(rng(S.face + 3), PALETTE.fur), tile: 'fur', p: C([[-0.016, 0.034], [0.004, 0.052], [0.026, 0.046], [0.04, 0.026]]) },
-      sheepskin: { col: [0.84, 0.78, 0.64], tile: 'fur', p: C([[-0.012, 0.028], [0.006, 0.04], [0.026, 0.032]]) } }[kind];
-    if (def) {
-      const n = def.p.length, rings = def.p.map((q, i) => ({ pts: ell(US8F, 0, y + q.dy * H, 0.004, r + q.dr + 0.012 + M.wp * 0.01, r + q.dr + 0.004, r + q.dr), w: i < n / 2 ? w0 : w1, col: def.col, tile: def.tile, v: 0.15 + 0.7 * i / (n - 1) })).reverse();
-      mb.tube({ us: US8F, rings, capTop: { flat: true, col: shade(def.col, 0.7), d: [0, -0.012, 0] } });
-    }
-  }
-  // ---- arms
-  const armX = Math.max(M.shX, torsoAt(M, M.chestY).rx + tT - M.arm[0] * 0.25);
+  // ---- arms: each sleeve grows out of its armhole, over the shoulder and down
   const tS = top.sleeveThick, gloveCol = S.gloves;
   // The arms are modelled hanging straight down, then turned out at the shoulder by armRest so that they clear the
   // hips, coat and anything carried: the rest pose is an A-pose (animator.js allows for it via rig.armBind).
   const side = Math.max(torsoAt(M, M.hipY, true).rx + (long ? tT + (top.flare || 0) * 0.05 * H : hemY < M.hipY ? tT : tB), torsoAt(M, M.waistY).rx + tT);
   const armRest = clamp(Math.asin(clamp((side + M.arm[3] + tS + 0.014 - armX) / (M.upper + M.fore), -1, 1)), 0.06, 0.6);
   const turn = (s, p) => { const a = s * armRest, c = Math.cos(a), sn = Math.sin(a), dx = p[0] - s * armX, dy = p[1] - M.shY; return [s * armX + dx * c - dy * sn, M.shY + dx * sn + dy * c, p[2]]; };
+  const sstep = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
   for (const s of [-1, 1]) {
-    const v0 = mb.p.length;
     const bA = s < 0 ? B.armL : B.armR, bF = s < 0 ? B.foreL : B.foreR, bH = s < 0 ? B.handL : B.handR, x = s * armX, A = M.arm;
-    const y0 = M.shY, yw = M.wristY + 0.012 * H, vS = (y) => clamp((y - yw) / (y0 + A[0] - yw), 0, 1);
-    const ring = (y, r, w, m = {}) => ({ pts: ell(US6, x, y, 0, r, r * 1.04), w, col: S.top.col, tile: top.sleeve, v: vS(y), ...m });
-    const bulk = top.bulk || 0, rings = [
-      ring(y0 + (A[0] + tS) * 0.2, (A[0] + tS) * 0.86 + bulk * 0.5, [[bA, 0.7], [B.chest, 0.3]]),
-      ring(y0 - 0.012 * H, A[0] + tS + bulk * 0.7, [[bA, 1]]),
-    ];
-    const sk = { col: skin, tile: 'skin' };
-    if (top.short) { rings.push(ring(y0 - M.upper * 0.5, A[1] + tS + 0.004, [[bA, 1]], { next: { ...sk, crease: true } })); rings.push(ring(y0 - M.upper * 0.5 - 0.001, A[1], [[bA, 1]], sk)); rings.push(ring(M.elbowY, A[2], [[bA, 0.5], [bF, 0.5]], sk), ring(M.elbowY - M.fore * 0.3, A[3], [[bF, 1]], sk), ring(yw, A[4], [[bF, 1]], sk)); }
+    const y0 = M.shY, yw = M.wristY + 0.012 * H, vS = (y) => clamp((y - yw) / (y0 + A[0] - yw), 0, 1) * 0.86;
+    const wE = (y) => { const t = sstep((M.elbowY + 0.3 * M.upper - y) / (0.3 * M.upper + 0.3 * M.fore)); return [[bA, 1 - t], [bF, t]]; };   // the elbow bends over a length, not at a ring
+    const ring = (y, r, w, m = {}) => ({ pts: ell(US6, x, y, 0, r, r * 1.04), w: w || wE(y), col: S.top.col, tile: top.sleeve, v: vS(y), ...m });
+    const bulk = top.bulk || 0, sk = { col: skin, tile: 'skin' };
+    const yA = Math.min(M.torso[2].y - 0.008 * H, y0 - 0.4 * M.upper);                                                // the first ring that is all arm: just under the armpit
+    const rings = [ring(yA, lerp(A[1], A[0], 0.4) + tS + bulk * 0.4)];
+    if (top.short) { const ye = Math.min(yA - 0.02 * H, y0 - M.upper * 0.62); rings.push(ring(ye, A[1] + tS + 0.004, null, { next: { ...sk, crease: true } })); rings.push(ring(ye - 0.001, A[1], null, sk)); rings.push(ring(M.elbowY, A[2], null, sk), ring(M.elbowY - M.fore * 0.3, A[3], null, sk), ring(yw, A[4], null, { ...sk, next: { tile: 'hand', v: 1 } })); }
     else {
-      rings.push(ring(y0 - M.upper * 0.55, A[1] + tS, [[bA, 1]]), ring(M.elbowY, A[2] + tS, [[bA, 0.5], [bF, 0.5]]), ring(M.elbowY - M.fore * 0.3, A[3] + tS, [[bF, 1]]),
-        ring(yw, A[4] + tS * 0.8 + 0.003, [[bF, 1]], { next: { crease: true } }), ring(yw - 0.001, A[4], [[bF, 0.5], [bH, 0.5]], gloveCol ? { col: gloveCol, tile: 'plain' } : sk));
+      const hand = gloveCol ? { col: gloveCol, tile: 'plain' } : { ...sk, next: { tile: 'hand', v: 1 } };
+      rings.push(ring(M.elbowY, A[2] + tS), ring(M.elbowY - M.fore * 0.3, A[3] + tS),
+        ring(yw, A[4] + tS * 0.8 + 0.003, [[bF, 1]], { next: { crease: true } }), ring(yw - 0.001, A[4], [[bF, 0.5], [bH, 0.5]], hand));
     }
     const hm = gloveCol ? { col: gloveCol, tile: 'plain' } : { col: skin, tile: 'hand' }, g = gloveCol ? 1.15 : 1;
     const hr = (y, rx, rz, v) => ({ pts: ell(US6, x, y, -0.004 * H, rx * g, rz * g), w: [[bH, 1]], ...hm, v });
     rings.push(hr(M.wristY - 0.035 * H, 0.0115 * H, 0.024 * H, 0.6), hr(M.wristY - 0.078 * H, 0.01 * H, 0.02 * H, 0.2));
-    mb.tube({ us: US6, rings, mirror: s < 0, capTop: { d: [-s * (A[0] + tS) * 0.35, (A[0] + tS) * 0.08, 0] }, capBot: { d: [0, -0.017 * H, 0] } });
-    for (let i = v0; i < mb.p.length; i += 3) { const t = turn(s, [mb.p[i], mb.p[i + 1], mb.p[i + 2]]); mb.p[i] = t[0]; mb.p[i + 1] = t[1]; }
+    for (const r of rings) r.pts = r.pts.map((p) => turn(s, p));
+    // the shoulder: from the armhole (top = shoulder seam, bottom = armpit) round to the first arm ring
+    const tS_ = torsoRows[iSh.s], tM = torsoRows[iSh.m], tC = torsoRows[iSh.c], kb = s > 0 ? 2 : 8, kf = s > 0 ? 3 : 7;
+    const loop = s > 0 ? [tM[kb], tS_[kb], tS_[kf], tM[kf], tC[kf], tC[kb]] : [tM[kb], tC[kb], tC[kf], tM[kf], tS_[kf], tS_[kb]];
+    for (const [row, wa] of [[tS_, 0.28], [tM, 0.2], [tC, 0.12]]) for (const k of [kb, kf]) mb.W[row[k]] = mixW([[mb.W[row[k]], 1 - wa], [[[bA, 1]], wa]]);
+    const q = rings[0].pts, sq = 0.62 + (bulk ? 0.1 : 0);
+    const arc = (px, py, wa, v) => { const pts = loop.map((id, k) => { const h = mb.P[id], t = q[k], pz = (px + py) / 2; return [h[0] + (t[0] - h[0]) * px, h[1] + (t[1] - h[1]) * py, h[2] + (t[2] - h[2]) * pz]; }); pts.push(pts[0].slice()); return { pts, w: [[bA, wa], [B.chest, 1 - wa]], col: S.top.col, tile: top.sleeve, v }; };
+    rings.unshift({ ids: [...loop, loop[0]], col: S.top.col, tile: top.sleeve, v: 1 }, arc(sq, 0.14, 0.55, 0.96), arc(0.95, 0.52, 0.86, 0.91));
+    const a = s * armRest;
+    mb.tube({ us: US6, rings, mirror: s < 0, capBot: { d: [0.017 * H * Math.sin(a), -0.017 * H * Math.cos(a), 0] } });
   }
-  // ---- legs
+  // ---- legs: with trousers they grow out of the pelvis; under a skirt or a long coat they are their own tubes
   const shaftY = shoe.shaft ? shoe.shaft * H : 0, legCol = bot.skirt ? S.tights : S.bottom.col, legTile = bot.skirt ? 'tights' : bot.leg, cut = bot.skirt ? 0 : bot.cut * H, tL = bot.skirt ? 0.001 : tB;
   for (const s of [-1, 1]) {
     const bT = s < 0 ? B.thighL : B.thighR, bS = s < 0 ? B.shinL : B.shinR, bFt = s < 0 ? B.footL : B.footR, x = s * M.hipX, L = M.leg;
     const yh = M.ankleY + 0.03 * H, vL = (y) => clamp((y - yh) / (M.hipY - yh), 0, 1);
     const rad = (r) => Math.max(r + tL, cut);
-    const pel = torsoAt(M, M.hipY + 0.012 * H), tuck = clamp(Math.min((pel.rx + tB - M.hipX) / 0.9, pel.rf + tB) - 0.022, L[0] * 0.45, 9);   // inside trousers the top of the thigh stays under the cloth
-    const P = [[M.hipY + 0.012 * H, Math.min(L[0] * 0.9 + tL, tuck), [[bT, 1]]], [M.crotchY - 0.012 * H, L[0] + tL, [[bT, 1]]], [(M.crotchY + M.kneeY) / 2, rad(L[1]), [[bT, 1]]], [M.kneeY, rad(L[2]), [[bT, 0.5], [bS, 0.5]]], [M.kneeY - 0.078 * H, rad(L[3]), [[bS, 1]]], [yh, rad(L[4]), [[bS, 1]]]];
+    const wK = (y) => { const t = sstep((M.kneeY + 0.075 * H - y) / (0.15 * H)); return [[bT, 1 - t], [bS, t]]; };
+    const yP = pelvisRow ? Math.max(mb.P[pelvisRow[2]][1], M.crotchY) : 0, rIn = unified ? (M.hipX - 0.004 * H) / 0.87 : 9;   // trouser legs do not run into each other
+    const rOut = unified ? (torsoAt(M, M.torso[6].y).rx * 1.02 + tB - M.hipX) / 0.87 : 9;                                // and their tops stay inside the line of the hips
+    const leg = (y, r, ro = r) => { const q = clamp((y - M.kneeY) / (M.crotchY - M.kneeY), 0, 1), o = lerp(1, Math.min(1, rOut / r), q * q); return ell(US6, x, y, 0, r, ro * 1.05).map((p) => [x + (p[0] - x) * ((p[0] - x) * s < 0 ? Math.min(1, rIn / r) : o), p[1], p[2]]); };
+    const pel = torsoAt(M, M.hipY + 0.012 * H), tuck = clamp(Math.min((pel.rx + tB - M.hipX) / 0.9, pel.rf + tB) - 0.022, L[0] * 0.45, 9);   // under a coat the top of the thigh stays inside
+    const P = (unified ? [[yP - 0.05 * H, L[0] + tL]] : [[M.hipY + 0.012 * H, Math.min(L[0] * 0.9 + tL, tuck)], [M.crotchY - 0.012 * H, L[0] + tL]])
+      .concat([[(M.crotchY + M.kneeY) / 2 - (unified ? 0.012 * H : 0), rad(L[1])], [M.kneeY, rad(L[2])], [M.kneeY - 0.078 * H, rad(L[3])], [yh, rad(L[4])]]).map(([y, r]) => [y, r, wK(y)]);
     const rAt = (y) => { for (let i = 0; i < P.length - 1; i++) if (y <= P[i][0] && y >= P[i + 1][0]) return lerp(P[i][1], P[i + 1][1], (P[i][0] - y) / (P[i][0] - P[i + 1][0])); return P[P.length - 1][1]; };
     const boot = shaftY > yh + 0.02 * H && (bot.skirt || bot.cut === 0 || shoe.fat), fat = (shoe.fat || 0) + 0.007;
     const rings = [];
-    for (const [y, r, w] of P) {
-      if (boot && y < shaftY) rings.push({ pts: ell(US6, x, y, 0, r + fat, r + fat), w, col: S.shoes.col, tile: shoe.tile, v: clamp((y - yh) / (shaftY - yh), 0, 1) * 0.9 + 0.1 });
-      else rings.push({ pts: ell(US6, x, y, 0, r, r * 1.05), w, col: legCol, tile: legTile, v: vL(y) });
-      const nx = P[P.indexOf(P.find((q) => q[0] === y)) + 1];
-      if (boot && nx && y > shaftY && nx[0] < shaftY) { const r2 = rAt(shaftY), wS = shaftY > M.kneeY - 0.02 * H ? [[bT, 0.5], [bS, 0.5]] : [[bS, 1]]; rings.push({ pts: ell(US6, x, shaftY, 0, r2, r2 * 1.05), w: wS, col: legCol, tile: legTile, v: vL(shaftY), next: { crease: true } }, { pts: ell(US6, x, shaftY - 0.001, 0, r2 + fat, r2 + fat), w: wS, col: S.shoes.col, tile: shoe.tile, v: 1 }); }
-    }
+    if (unified) { const p = pelvisRow, loop = s > 0 ? [p[1], p[2], p[3], p[4], p[5], p[0]] : [p[9], p[0], p[5], p[6], p[7], p[8]]; rings.push({ ids: [...loop, loop[0]], col: legCol, tile: legTile, v: vL(yP) }); }
+    P.forEach(([y, r, w], i) => {
+      if (boot && y < shaftY) rings.push({ pts: leg(y, r + fat, r + fat), w, col: S.shoes.col, tile: shoe.tile, v: clamp((y - yh) / (shaftY - yh), 0, 1) * 0.9 + 0.1 });
+      else rings.push({ pts: leg(y, r), w, col: legCol, tile: legTile, v: vL(y) });
+      const nx = P[i + 1];
+      if (boot && nx && y > shaftY && nx[0] < shaftY) { const r2 = rAt(shaftY), wS = wK(shaftY); rings.push({ pts: leg(shaftY, r2), w: wS, col: legCol, tile: legTile, v: vL(shaftY), next: { crease: true } }, { pts: leg(shaftY - 0.001, r2 + fat, r2 + fat), w: wS, col: S.shoes.col, tile: shoe.tile, v: 1 }); }
+    });
     if (!boot) { rings[rings.length - 1].next = { crease: true }; rings.push({ pts: ell(US6, x, yh - 0.001, 0, L[4] + 0.003, L[4] + 0.003), w: [[bS, 1]], col: SOCK, tile: 'plain', v: 0.5 }); }
     rings.push({ pts: ell(US6, x, M.ankleY, 0, L[4] + (boot ? fat : 0.002), L[4] + (boot ? fat : 0.002)), w: [[bS, 0.5], [bFt, 0.5]], col: boot ? S.shoes.col : SOCK, tile: boot ? shoe.tile : 'plain', v: 0.05 });
-    mb.tube({ us: US6, rings, mirror: s < 0, capTop: { d: [0, 0.02 * H, 0] } });
+    mb.tube({ us: US6, rings, mirror: s < 0, capTop: unified ? null : { d: [0, 0.02 * H, 0] } });
     // shoe: rings along the foot, toes at -Z
     const W = (0.028 + 0.004 * M.wp) * H + (shoe.fat || 0), ha = M.ankleY + 0.026 * H;
     const st = [[0.05, 0.6, 0.62], [0.022, 0.96, 1], [-0.03, 1.02, 0.94], [-0.058, 1.1, 0.56], [-0.098, 1.06, 0.42], [-0.12, 0.62, 0.32]];
     const sr = st.map(([z, wd, h], i) => ({ pts: [[0, 0], [1, 0], [1, 0.8], [0, 1], [-1, 0.8], [-1, 0], [0, 0]].map(([a, b]) => [x + a * wd * W, b * h * ha, z * H]), w: [[bFt, 1]], col: S.shoes.col, tile: shoe.tile, v: i / (st.length - 1) }));
     mb.tube({ us: USSHOE, rings: sr, capTop: true, capBot: true });
-  }
-  // ---- head
-  const hh = M.hh, hz = -0.02 * hh, hy = M.chinY, jaw = M.f ? 0.275 : 0.315 + 0.02 * M.mu;
-  const HR = [[0.93, 0.21, 0.24, 0.3, 0], [0.78, 0.33, 0.372, 0.44, 0], [0.57, 0.35, 0.415, 0.455, 0.02], [0.38, 0.345 + 0.03 * M.wp, 0.43, 0.4, 0.13], [0.19, jaw + 0.06 * M.wp, 0.4, 0.27 + 0.04 * M.wp, 0.02], [0.03, (M.f ? 0.15 : 0.21) + 0.08 * M.wp, 0.33, 0.08 + 0.06 * M.wp, 0]];
-  const headAt = (u, yr, out = 0) => {                                          // a point on the skull (no nose), pushed out by `out` metres
-    let i = 0; while (i < HR.length - 2 && yr < HR[i + 1][0]) i++;
-    const a = HR[i], b = HR[i + 1], t = clamp((a[0] - yr) / (a[0] - b[0]), -0.6, 1.4), rx = lerp(a[1], b[1], t) * hh, rf = lerp(a[2], b[2], t) * hh, rb = lerp(a[3], b[3], t) * hh;
-    const ang = u * Math.PI * 2, c = Math.cos(ang), sn = Math.sin(ang), px = rx * sn, pz = (c > 0 ? rb : rf) * c, l = Math.hypot(px, pz) || 1;
-    return [px + px / l * out, hy + yr * hh, hz + pz + pz / l * out];
-  };
-  {
-    const w = [[B.head, 1]], rings = HR.map(([yr, , , , nose]) => ({ pts: US8.map((u, k) => { const p = headAt(u, yr); if (k === 4) p[2] -= nose * hh; return p; }), w, col: skin, tile: TILE.face0 + S.face, v: yr }));
-    mb.tube({ us: US8, rings, capTop: { d: [0, 0.05 * hh, 0.03 * hh] }, capBot: true });
   }
   // ---- hair and hats: shells over the skull
   const cosI = (u, fr, sd, bk) => { const d = Math.abs(u - 0.5) * 4; return d <= 1 ? lerp(fr, sd, 0.5 - 0.5 * Math.cos(d * Math.PI)) : lerp(sd, bk, 0.5 - 0.5 * Math.cos((d - 1) * Math.PI)); };
