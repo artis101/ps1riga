@@ -30,9 +30,8 @@ const FOG_NEAR = Number(Q.get('fog0')) || (DUSK ? 8 : 18), FOG_FAR = Number(Q.ge
 // gives the 240-line PS1 frame with its 15-bit dither back; ?lines=N forces any height; ?mood=day is the pale afternoon.
 const LINES = Number(Q.get('lines')) || 0;
 const MAX_LINES = 1296, MIN_LINES = 540;
-// Frame modes, cycled with P. 'paint' (default; Artis 2026-12-06: PS1-inspired but aimed at modern hardware, 60 fps on a MacBook)
-// = the screen's resolution, anti-aliased. 'hi' = 480 lines with crisp pixels and dither, 'ps1' = 240 lines. ?frame=paint|hi|ps1 picks one.
-const FRAMES = ['paint', 'hi', 'ps1'];
+// Frame modes (P): 'pixel' (default) and 'paint'; see `view` below. ?frame=pixel|paint, ?px=2 pixel size, ?lines=N forces a height.
+const FRAMES = ['pixel', 'paint'], PX_STEPS = [1, 1.5, 2, 3, 4];
 if (Q.get('mood')) CV.setMood(Q.get('mood'));
 const EYE = 1.62, WALK = 3.2, RUN = 7.5, RADIUS = 0.32;
 const NEAR = 0.2;                      // near plane on foot; it moves out with altitude in fly mode (README: Depth rules)
@@ -61,11 +60,15 @@ async function main() {
   const camera = new THREE.PerspectiveCamera(62, 4 / 3, NEAR, FOG_FAR + 25);
   CV.U.uFogNear.value = FOG_NEAR; CV.U.uFogFar.value = FOG_FAR;
   const post = CV.colvillePost(renderer);
-  const view = { mode: FRAMES.includes(Q.get('frame')) ? Q.get('frame') : LINES > 0 && LINES <= 300 ? 'ps1' : 'paint', scale: 1, get ps1() { return this.mode !== 'paint'; } };   // scale: dynamic resolution, lowered if the frame rate cannot hold
+  // Artis (2026-12-06): no retina doubling, "a certain pixel level feel". Default frame 'pixel': one frame pixel per CSS pixel
+  // (2 x 2 device pixels on a retina screen), not anti-aliased, shown with hard pixel edges, 15-bit colour with ordered dither.
+  // [ and ] make the pixels finer or chunkier (1, 1.5, 2, 3, 4 CSS pixels; remembered). P switches to 'paint': device resolution, anti-aliased.
+  let px0 = 1; try { px0 = Number(Q.get('px')) || Number(localStorage.getItem('riga94-px')) || 1; } catch (e) { /* no storage */ }
+  const view = { mode: FRAMES.includes(Q.get('frame')) ? Q.get('frame') : 'pixel', px: Math.max(1, Math.min(6, px0)), scale: 1, get ps1() { return this.mode !== 'paint'; } };   // scale: dynamic resolution in paint mode
   const resize = () => {
     const a = innerWidth / innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
     const full = Math.min(MAX_LINES, Math.round(innerHeight * dpr));
-    const h = view.mode === 'ps1' ? (LINES > 0 && LINES <= 300 ? LINES : 240) : view.mode === 'hi' ? 480 : LINES || Math.max(Math.min(MIN_LINES, full), Math.round(full * view.scale)), w = Math.round(h * a);
+    const h = view.ps1 ? (LINES || Math.round(innerHeight / view.px)) : LINES || Math.max(Math.min(MIN_LINES, full), Math.round(full * view.scale)), w = Math.round(h * a);
     post.setSize(w, h, { ps1: view.ps1, dab: h / innerHeight }); camera.aspect = a; camera.updateProjectionMatrix();
     canvas.style.imageRendering = view.ps1 ? 'pixelated' : 'auto';
   };
@@ -127,7 +130,13 @@ async function main() {
   addEventListener('keydown', (e) => {
     keys[e.code] = true;
     if (e.code === 'KeyG') { P.fly = !P.fly; if (!P.fly) P.y = EYE; else P.y = Math.max(P.y, 40); }   // F gets in and out of cars (sandbox.js)
-    if (e.code === 'KeyP') { view.mode = FRAMES[(FRAMES.indexOf(view.mode) + 1) % FRAMES.length]; resize(); toast({ hi: '<b>480 LINES</b><br>crisp pixels and dither', paint: '<b>PAINTING</b><br>full resolution, smooth', ps1: '<b>240 LINES</b><br>the PS1 frame' }[view.mode]); }
+    if (e.code === 'KeyP') { view.mode = FRAMES[(FRAMES.indexOf(view.mode) + 1) % FRAMES.length]; resize(); toast(view.ps1 ? `<b>PIXELS</b><br>${renderer.domElement.height} lines, crisp` : '<b>PAINTING</b><br>full resolution, smooth'); }
+    if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && view.ps1) {
+      let i = PX_STEPS.reduce((b, v, k) => (Math.abs(v - view.px) < Math.abs(PX_STEPS[b] - view.px) ? k : b), 0);
+      i = Math.max(0, Math.min(PX_STEPS.length - 1, i + (e.code === 'BracketRight' ? 1 : -1))); view.px = PX_STEPS[i];
+      try { localStorage.setItem('riga94-px', String(view.px)); } catch (err) { /* no storage */ }
+      resize(); toast(`<b>PIXEL SIZE ${view.px}</b><br>${renderer.domElement.height} lines`);
+    }
     if (e.code === 'Backquote') $('fps').hidden = !$('fps').hidden;
   });
   addEventListener('keyup', (e) => { keys[e.code] = false; });
