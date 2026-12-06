@@ -104,7 +104,7 @@ function measure(b) {
   const lg = (1 + 0.14 * mu + 0.3 * wp + 0.12 * wn - 0.06 * old);
   M.leg = (f ? [0.059, 0.049, 0.033, 0.035, 0.021] : [0.055, 0.047, 0.034, 0.037, 0.0225]).map((r, i) => r * H * (i < 4 ? lg : 1 + 0.12 * wp));
   M.neck = (f ? 0.028 : 0.033) * H * (1 + 0.22 * mu + 0.3 * wp);
-  { const cr = M.torso[7]; cr.rx = Math.max(cr.rx, Math.min(M.hipX + M.leg[0] * 0.95, M.torso[6].rx)); cr.rf = Math.max(cr.rf, M.leg[0]); cr.rb = Math.max(cr.rb, M.leg[0] * 1.04); }   // the pelvis ends as wide as the thighs that grow from it
+  { const cr = M.torso[7]; cr.rx = Math.max(cr.rx, Math.min(M.hipX + M.leg[0] * 0.8, M.torso[6].rx * 0.97)); cr.rf = Math.max(cr.rf, M.leg[0] * 0.84); cr.rb = Math.max(cr.rb, M.leg[0] * 0.9); }   // the pelvis ends as wide as the thighs that grow from it
   // what a coat or skirt must clear below the seat: the seat itself and both thighs (with room for the 8-sided ring's flats)
   const seat = M.torso[6]; M.env = { rx: Math.max(seat.rx, (M.hipX + M.leg[0]) * 1.08), rf: Math.max(seat.rf, M.leg[0] * 1.36), rb: Math.max(seat.rb, M.leg[0] * 1.36) };
   return M;
@@ -450,10 +450,10 @@ function buildMesh(S, opts) {
     const wK = (y) => { const t = sstep((M.kneeY + 0.075 * H - y) / (0.15 * H)); return [[bT, 1 - t], [bS, t]]; };
     const yP = pelvisRow ? Math.max(mb.P[pelvisRow[2]][1], M.crotchY) : 0, rIn = unified ? (M.hipX - 0.004 * H) / 0.87 : 9;   // trouser legs do not run into each other
     const rOut = unified ? (torsoAt(M, M.torso[6].y).rx * 1.02 + tB - M.hipX) / 0.87 : 9;                                // and their tops stay inside the line of the hips
-    const leg = (y, r, ro = r) => { const q = clamp((y - M.kneeY) / (M.crotchY - M.kneeY), 0, 1), o = lerp(1, Math.min(1, rOut / r), q * q); return ell(US6, x, y, 0, r, ro * 1.05).map((p) => [x + (p[0] - x) * ((p[0] - x) * s < 0 ? Math.min(1, rIn / r) : o), p[1], p[2]]); };
+    const leg = (y, r, ro = r) => { const q = clamp((y - M.kneeY) / (M.crotchY - M.kneeY), 0, 1), o = lerp(1, Math.min(1, rOut / r), q * q); return ell(US6, x, y, 0, r, ro * (unified ? 1 : 1.05)).map((p) => [x + (p[0] - x) * ((p[0] - x) * s < 0 ? Math.min(1, rIn / r) : o), p[1], p[2]]); };
     const pel = torsoAt(M, M.hipY + 0.012 * H), tuck = clamp(Math.min((pel.rx + tB - M.hipX) / 0.9, pel.rf + tB) - 0.022, L[0] * 0.45, 9);   // under a coat the top of the thigh stays inside
-    const P = (unified ? [[yP - 0.05 * H, L[0] + tL]] : [[M.hipY + 0.012 * H, Math.min(L[0] * 0.9 + tL, tuck)], [M.crotchY - 0.012 * H, L[0] + tL]])
-      .concat([[(M.crotchY + M.kneeY) / 2 - (unified ? 0.012 * H : 0), rad(L[1])], [M.kneeY, rad(L[2])], [M.kneeY - 0.078 * H, rad(L[3])], [yh, rad(L[4])]]).map(([y, r]) => [y, r, wK(y)]);
+    const P = (unified ? [[yP - 0.05 * H, L[0] * 0.84 + tL]] : [[M.hipY + 0.012 * H, Math.min(L[0] * 0.9 + tL, tuck)], [M.crotchY - 0.012 * H, L[0] + tL]])
+      .concat([[(M.crotchY + M.kneeY) / 2 - (unified ? 0.012 * H : 0), rad(L[1] * (unified ? 0.9 : 1))], [M.kneeY, rad(L[2])], [M.kneeY - 0.078 * H, rad(L[3])], [yh, rad(L[4])]]).map(([y, r]) => [y, r, wK(y)]);
     const rAt = (y) => { for (let i = 0; i < P.length - 1; i++) if (y <= P[i][0] && y >= P[i + 1][0]) return lerp(P[i][1], P[i + 1][1], (P[i][0] - y) / (P[i][0] - P[i + 1][0])); return P[P.length - 1][1]; };
     const boot = shaftY > yh + 0.02 * H && (bot.skirt || bot.cut === 0 || shoe.fat), fat = (shoe.fat || 0) + 0.007;
     const rings = [];
