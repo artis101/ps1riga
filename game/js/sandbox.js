@@ -15,30 +15,25 @@ import { LAYERS } from './depth.js';
 import { makeCar, pickType, rollWheels } from './traffic.js';
 import { createCharacter, randomPerson, PRESETS } from 'chr/character.js';
 import { CharacterAnimator } from 'chr/animator.js';
-import { createEngines } from './engines.js';
+import { createEngines, engineFor } from './engines.js';
+import { perfFor, derive, driveAccel, brakeDecel, resist } from './performance.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const lin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 const hyp = Math.hypot;
 
-// top speed (m/s), acceleration (m/s2), grip (1/s, how fast sideways speed is killed), mass (kg). GUESS: game feel,
-// ordered like the real cars (the Zaporožecs is slow, the W140 is fast and heavy).
+// display names. How each car drives (power, weight, top speed, 0-100, grip, brakes, steering lock) comes from the real
+// figures in performance.js, per engine: a W124 250 D and a 300 E are different cars.
 export const CAR_SPECS = {
-  'vaz-2101': { name: 'VAZ-2101 Žigulis', top: 30, acc: 5.6, grip: 8.5, mass: 955 },
-  'vaz-2106': { name: 'VAZ-2106', top: 33, acc: 6.2, grip: 8.5, mass: 1045 },
-  'vaz-2108': { name: 'VAZ-2108 Samara', top: 35, acc: 7.0, grip: 9.5, mass: 900 },
-  'moskvich-412': { name: 'Moskvič 412', top: 29, acc: 5.2, grip: 8.0, mass: 1045 },
-  'volga-24': { name: 'GAZ-24 Volga', top: 33, acc: 5.4, grip: 7.5, mass: 1420 },
-  'zaz-968m': { name: 'ZAZ-968M Zaporožecs', top: 25, acc: 4.4, grip: 8.0, mass: 840 },
-  'raf-2203': { name: 'RAF-2203 Latvija', top: 27, acc: 4.2, grip: 7.0, mass: 1750 },
-  'uaz-469': { name: 'UAZ-469', top: 27, acc: 5.0, grip: 9.0, mass: 1650 },
-  'mercedes-w124': { name: 'Mercedes W124', top: 42, acc: 8.0, grip: 10, mass: 1400 },
-  'mercedes-w140': { name: 'Mercedes W140', top: 46, acc: 9.0, grip: 10, mass: 2100 },
-  'audi-80-b3': { name: 'Audi 80', top: 39, acc: 7.4, grip: 10, mass: 1100 },
+  'vaz-2101': { name: 'VAZ-2101 Žigulis' }, 'vaz-2106': { name: 'VAZ-2106' }, 'vaz-2108': { name: 'VAZ-2108 Samara' },
+  'moskvich-412': { name: 'Moskvič 412' }, 'volga-24': { name: 'GAZ-24 Volga' }, 'zaz-968m': { name: 'ZAZ-968M Zaporožecs' },
+  'raf-2203': { name: 'RAF-2203 Latvija' }, 'uaz-469': { name: 'UAZ-469' }, 'mercedes-w124': { name: 'Mercedes W124' },
+  'mercedes-w140': { name: 'Mercedes W140' }, 'audi-80-b3': { name: 'Audi 80' },
 };
-const DEFAULT_SPEC = { name: 'Car', top: 32, acc: 6, grip: 8.5, mass: 1100 };
-const BRAKE = 15, WALK = 3.2, RUN = 7.5, PR = 0.34;   // player radius on foot
+const DEFAULT_SPEC = { name: 'Car' };
+const perfOf = (car) => perfFor(engineFor(car), car.userData.dims);
+const WALK = 3.2, RUN = 7.5, PR = 0.34;   // player radius on foot
 
 // ---------------------------------------------------------------- people: the procedural characters (characters/character.js)
 // One skinned mesh and one draw call each, animated by Kimodo clips with IK on top (characters/animator.js).
@@ -100,7 +95,7 @@ export function createSandbox(ctx) {
   let seed = 4991; const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const audio = makeAudio();
   // engine sounds per car and engine type (engines.js): the player's car and the nearest traffic
-  const engines = createEngines({ topOf: (car) => (CAR_SPECS[car.userData.slug] || DEFAULT_SPEC).top });
+  const engines = createEngines({ topOf: (car) => derive(engineFor(car)).vTop });
   const B = city.bounds;
 
   // ---- ground truth: solid (buildings), water (minus bridge decks), trees
@@ -126,8 +121,8 @@ export function createSandbox(ctx) {
   const bodies = [];   // every car the sandbox owns: left about (home 'static'), taken from traffic (home 'traffic')
   const dimsOf = (car) => { const d = car.userData.dims || {}; return [(d.length || 4.3) / 2, (d.width || 1.7) / 2, d.wheelbase || 2.5]; };
   function makeBody(car, home) {
-    const [hl, hw, wb] = dimsOf(car), spec = CAR_SPECS[car.userData.slug] || DEFAULT_SPEC, m = spec.mass;
-    const b = { car, x: car.position.x, z: car.position.z, yaw: car.rotation.y, vx: 0, vz: 0, w: 0, hl, hw, wb, spec, m, inv: 1 / m, invI: 12 / (m * (4 * hl * hl + 4 * hw * hw)),
+    const [hl, hw, wb] = dimsOf(car), spec = CAR_SPECS[car.userData.slug] || DEFAULT_SPEC, perf = perfOf(car), m = perf.mass;
+    const b = { car, perf, aPrev: 0, x: car.position.x, z: car.position.z, yaw: car.rotation.y, vx: 0, vz: 0, w: 0, hl, hw, wb, spec, m, inv: 1 / m, invI: 12 / (m * (4 * hl * hl + 4 * hw * hw)),
       steer: 0, home, asleep: true, idle: 0, driverT: 0, sink: 0, skidL: null, skidR: null, slip: 0 };
     bodies.push(b); return b;
   }
@@ -258,27 +253,35 @@ export function createSandbox(ctx) {
   }
 
   // ---- driving model (the player's car)
+  // Longitudinal forces come from performance.js (real power, weight, drag, traction: the published top speed and 0-100);
+  // braking and cornering are capped at the car's grip in g, and the steering lock comes from its turning circle.
+  // Arcade parts that stay: keyboard steering eases off with speed, the handbrake swings the tail, slides recover.
   function drive(b, inp, dt) {
-    const s = b.spec, fx = b.fx, fz = b.fz, rx = -fz, rz = fx;
+    const p = b.perf, fx = b.fx, fz = b.fz, rx = -fz, rz = fx;
     let vf = b.vx * fx + b.vz * fz, vl = b.vx * rx + b.vz * rz;
-    const sp = Math.abs(vf), maxSteer = 0.6 / (1 + sp * sp / 170) + 0.045;
+    const sp = Math.abs(vf), maxSteer = (p.lock - 0.045) / (1 + sp * sp / 170) + 0.045;
     b.steer += clamp(inp.steer * maxSteer - b.steer, -dt * 2.4, dt * 2.4);
     let a = 0;
     if (inp.hand && sp < 1.2) a = -Math.sign(vf) * Math.min(sp / dt, 10);
     else {
-      if (inp.gas > 0) a = vf < -0.5 ? BRAKE : s.acc * inp.gas * Math.max(0, 1 - vf / s.top) + 0.6;
-      else if (inp.gas < 0) a = vf > 0.5 ? BRAKE * inp.gas : s.acc * 0.75 * inp.gas * Math.max(0, 1 + vf / (s.top * 0.33));
-      else a = -Math.sign(vf) * Math.min(sp / dt, 1.1 + sp * 0.02);
-      if (inp.hand) a -= Math.sign(vf) * Math.min(sp / dt, 7);
+      if (inp.gas > 0) a = vf < -0.5 ? brakeDecel(p, sp) * inp.gas : driveAccel(p, Math.max(0, vf), inp.gas, b.aPrev);
+      else if (inp.gas < 0) {
+        // reverse gear pulls like first gear and tops out a little above first gear's power peak
+        if (vf > 0.5) a = brakeDecel(p, sp) * inp.gas;
+        else a = driveAccel(p, 0, 1, 0) * 0.8 * inp.gas * Math.max(0, 1 + vf / (p.vLow * 1.4));
+      } else a = -Math.sign(vf) * Math.min(sp / dt, resist(p, sp) / p.mass + 0.45);   // coasting: air, tyres, engine braking
+      if (inp.hand) a -= Math.sign(vf) * Math.min(sp / dt, p.brake * 9.81 * 0.45);   // handbrake: rear wheels only
     }
+    b.aPrev = inp.gas > 0 && vf >= 0 ? a : 0;
     const braking = (inp.gas < 0 && vf > 0.5) || (inp.gas > 0 && vf < -0.5);
     const nv = vf + a * dt; vf = braking && nv * vf < 0 ? 0 : nv;
     // tyres: sideways speed is killed fast while they hold, slowly once they slide; the handbrake lets the tail go
-    const slip = Math.abs(vl);
-    let grip = s.grip * (inp.hand ? 0.2 : 1); if (slip > 3.2) grip *= 0.5;
-    vl += clamp(-vl * Math.min(1, grip * dt), -(inp.hand ? 5 : 12.5) * dt, (inp.hand ? 5 : 12.5) * dt);
+    const slip = Math.abs(vl), latMax = p.lat * 9.81 * (inp.hand ? 1.17 : 1);
+    let grip = p.lat * 12 * (inp.hand ? 0.2 : 1); if (slip > 3.2) grip *= 0.5;
+    const kill = latMax * (inp.hand ? 0.3 : 0.86);
+    vl += clamp(-vl * Math.min(1, grip * dt), -kill * dt, kill * dt);
     let wd = -vf * Math.tan(b.steer) / b.wb;
-    const latMax = inp.hand ? 17 : 14.5; if (Math.abs(wd * vf) > latMax) wd = Math.sign(wd) * latMax / Math.abs(vf);
+    if (Math.abs(wd * vf) > latMax) wd = Math.sign(wd) * latMax / Math.abs(vf);
     if (inp.hand && sp > 4) wd *= 1.55;
     b.w += (wd - b.w) * Math.min(1, dt * (inp.hand ? 4.5 : 9));
     b.vx = fx * vf + rx * vl; b.vz = fz * vf + rz * vl;
@@ -615,7 +618,7 @@ export function createSandbox(ctx) {
       const inp = { gas: clamp(f, -1, 1), steer: clamp(r + (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0), -1, 1), hand: !!keys.Space && !mapOpen };
       if (b.sink) inp.gas = inp.steer = 0;
       if (engines.cranking) inp.gas = 0;   // the starter is still turning
-      const n = 3, h = dt / n; let d0x = b.x, d0z = b.z;
+      const n = Math.max(3, Math.ceil(hyp(b.vx, b.vz) * dt / 0.35)), h = dt / n; let d0x = b.x, d0z = b.z;
       for (let k = 0; k < n; k++) { drive(b, inp, h); stepBody(b, h); }
       const moved = hyp(b.x - d0x, b.z - d0z) * Math.sign(b.vf || 0);
       rollWheels(b.car, moved, -b.steer * 1.0);
@@ -753,7 +756,7 @@ export function createSandbox(ctx) {
 
   return {
     update, player, bodies, peds, residents, net, stats, audio, engines,
-    enterCar, exitCar, water, walkable,
+    enterCar, exitCar, water, walkable, drive,   // drive: exposed for the headless handling test
     get inCar() { return !!player.car; },
   };
 }
