@@ -45,6 +45,10 @@ What changed against the first pass:
 - Profile check: `ortho-check.html` renders an orthographic side or front (`?v=front`) view with the drawing's measurements as red dots;
   hood, glass, roof and deck are within ~2 cm of the drawing (`preview-blueprint-check.png`).
 
+## Third pass (2026-12-06)
+Artis: "it has two windshields". The convex rear window is two outline edges, and each edge got the whole glass texture with its chrome frame, so from behind it read as two stacked windows (a second windshield). Glass UVs now run over the whole pane, so it is one window with one frame (`preview-before-after-rear.png`, in-game, dusk).
+Also: side glass 4 cm taller with a thinner roof band (matches photos), paint grain 8x finer (the hood no longer shows 12 cm blotches), rear overriders stop at 0.38 m instead of hanging to 0.31 m, tailpipe shorter and tucked under the bumper. API unchanged, 3,024 tris, coplanarity guard clean.
+
 ## Guesses (please check against photos)
 - Plan-view corner rounding and the size of the hood's centre bulge.
 - Trim is a 1977-85 car: deer shield on the grille, no hood badge (the small hood deer is still available as `deer: 'badge'`).
